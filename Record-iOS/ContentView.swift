@@ -115,9 +115,13 @@ struct ContentView: View {
 
             let descriptor = FetchDescriptor<SalaryRecord>(sortBy: [SortDescriptor(\.date)])
             if let salaries = try? context.fetch(descriptor) {
+                let mode = PayrollPreferences.load().salaryTaxMonthMode
+                if normalizeSalaryTaxRates(salaries: salaries, mode: mode) > 0 {
+                    try? context.save()
+                }
                 let adjustments = salaryTaxAdjustments(
                     salaries: salaries,
-                    mode: PayrollPreferences.load().salaryTaxMonthMode
+                    mode: mode
                 )
                 #if DEBUG
                 let skipPrompt = CommandLine.arguments.contains("-skipTaxRecalcPrompt")

@@ -187,8 +187,13 @@ func calculateSalaryTax<S: SalaryTaxCalculable>(
     )
 }
 
+private let salaryTaxTolerance = 0.011
+
 @MainActor
-func salaryTaxAdjustments(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) -> [SalaryTaxAdjustment] {
+private func salaryTaxResults(
+    salaries: [SalaryRecord],
+    mode: SalaryTaxMonthMode
+) -> [(salary: SalaryRecord, result: SalaryTaxResult)] {
     let ordered = salaries.sorted { $0.date < $1.date }
     var snapshots = ordered.map { salary in
         SalaryTaxSnapshot(
@@ -201,7 +206,7 @@ func salaryTaxAdjustments(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) ->
             tax: salary.tax
         )
     }
-    var adjustments: [SalaryTaxAdjustment] = []
+    var results: [(salary: SalaryRecord, result: SalaryTaxResult)] = []
 
     for index in snapshots.indices {
         let result = calculateSalaryTax(
@@ -210,23 +215,39 @@ func salaryTaxAdjustments(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) ->
             salaries: snapshots,
             mode: mode
         )
-        let salary = ordered[index]
-
-        if abs(salary.tax - result.tax) > 0.005 ||
-           abs(salary.taxRate - result.taxRate) > 0.005 {
-            adjustments.append(SalaryTaxAdjustment(
-                record: salary,
-                oldTax: salary.tax,
-                oldTaxRate: salary.taxRate,
-                newTax: result.tax,
-                newTaxRate: result.taxRate
-            ))
-        }
-
+        results.append((ordered[index], result))
         snapshots[index].tax = result.tax
     }
 
-    return adjustments
+    return results
+}
+
+@MainActor
+func salaryTaxAdjustments(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) -> [SalaryTaxAdjustment] {
+    salaryTaxResults(salaries: salaries, mode: mode).compactMap { item in
+        guard abs(item.salary.tax - item.result.tax) > salaryTaxTolerance else { return nil }
+        return SalaryTaxAdjustment(
+            record: item.salary,
+            oldTax: item.salary.tax,
+            oldTaxRate: item.salary.taxRate,
+            newTax: item.result.tax,
+            newTaxRate: item.result.taxRate
+        )
+    }
+}
+
+@MainActor
+@discardableResult
+func normalizeSalaryTaxRates(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) -> Int {
+    guard SalaryTaxTable.preservedVersion < SalaryTaxTable.version else { return 0 }
+    var count = 0
+    for item in salaryTaxResults(salaries: salaries, mode: mode) {
+        guard abs(item.salary.tax - item.result.tax) <= salaryTaxTolerance,
+              abs(item.salary.taxRate - item.result.taxRate) > salaryTaxTolerance else { continue }
+        item.salary.taxRate = item.result.taxRate
+        count += 1
+    }
+    return count
 }
 
 @MainActor

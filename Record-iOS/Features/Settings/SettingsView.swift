@@ -1727,6 +1727,15 @@ private struct DataHandleView: View {
             try context.save()
             applyExcelSettings(payload)
 
+            let salaryDescriptor = FetchDescriptor<SalaryRecord>(sortBy: [SortDescriptor(\.date)])
+            if let importedSalaries = try? context.fetch(salaryDescriptor),
+               normalizeSalaryTaxRates(
+                   salaries: importedSalaries,
+                   mode: PayrollPreferences.load().salaryTaxMonthMode
+               ) > 0 {
+                try? context.save()
+            }
+
             var summary = L10n.Data.excelImportResult(
                 payload.records.count,
                 payload.salaries.count,

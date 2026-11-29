@@ -471,11 +471,11 @@ struct AnalysisView: View {
         let item = data[y]
         let expense = item.expenseByMonth[m] ?? 0
         let isCurrent = cal.isDate(date, equalTo: Date(), toGranularity: .month)
-        let hasRecords = item.monthsWithRecords.contains(m) || (item.payrollByMonth[m] ?? 0) != 0
+        let hasExpenses = item.monthsWithExpenses.contains(m)
 
         return Button {
-            guard hasRecords else { return }
-            month = date
+            guard hasExpenses else { return }
+            selectOverviewMonth(date)
             mode = .overview
         } label: {
             VStack(spacing: 2) {
@@ -494,9 +494,10 @@ struct AnalysisView: View {
                     .fill(isCurrent ? Theme.brandSoft : Theme.subtle)
             )
             .contentShape(Rectangle())
+            .opacity(hasExpenses ? 1 : 0.4)
         }
         .buttonStyle(.plain)
-        .disabled(!hasRecords)
+        .disabled(!hasExpenses)
     }
 
     private var timeline: some View {
@@ -647,7 +648,7 @@ private struct YearlyData {
         var incomeByMonth: [Int: Double] = [:]
         var expenseByMonth: [Int: Double] = [:]
         var payrollByMonth: [Int: Double] = [:]
-        var monthsWithRecords: Set<Int> = []
+        var monthsWithExpenses: Set<Int> = []
     }
 
     private var buckets: [Int: Bucket] = [:]
@@ -658,7 +659,6 @@ private struct YearlyData {
             let year = calendar.component(.year, from: record.date)
             let month = calendar.component(.month, from: record.date)
             var bucket = buckets[year] ?? Bucket()
-            bucket.monthsWithRecords.insert(month)
             if record.type == .income {
                 bucket.income += record.amount
                 bucket.incomeByMonth[month, default: 0] += record.amount
@@ -666,6 +666,7 @@ private struct YearlyData {
                 bucket.expense += record.amount
                 bucket.expenseByMonth[month, default: 0] += record.amount
                 bucket.categories[record.category, default: 0] += record.amount
+                bucket.monthsWithExpenses.insert(month)
             }
             buckets[year] = bucket
         }

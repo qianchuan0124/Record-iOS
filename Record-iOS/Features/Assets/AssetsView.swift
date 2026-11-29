@@ -1473,6 +1473,9 @@ private struct SalaryEditorView: View {
                 payrollPreferences.salaryTaxMonthMode = value
                 payrollPreferences.save()
                 recalculateTax()
+                if normalizeSalaryTaxRates(salaries: salaries, mode: value) > 0 {
+                    try? context.save()
+                }
                 let adjustments = salaryTaxAdjustments(salaries: salaries, mode: value)
                 guard !adjustments.isEmpty else { return }
                 recalcAdjustments = adjustments
