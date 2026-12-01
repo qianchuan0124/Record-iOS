@@ -20,6 +20,7 @@
 - **搜索历史**：搜索页记录最近 10 条关键词，点历史直接重搜；记录只保存在本机。
 - **本地优先同步**：手动/自动备份 JSON 快照到文件夹，也支持恢复桌面版 `.db` 快照；恢复前不会静默覆盖当前数据。
 - **Excel 全量互通**：导出 8 个工作表；导入前预览各表条数，再选择合并导入或清空 Excel 中存在的表后覆盖导入。
+- **录屏账单识别**：通过快捷指令把支付账单录屏交给 App，本地抽帧 OCR 出时间、金额、分类和备注，先暂存待确认，确认后才写入正式账单。
 - **App Icon**：使用 01A「账页紫光 · 金币印章」，源文件在 `prototype/icons/01-ledger-glow.svg`。
 
 ## 📸 功能展示
@@ -70,7 +71,7 @@
 
 <img src="./docs/images/guide-sync.png" width="860" alt="iCloud 同步与版本选择">
 
-选择同步目录与版本；恢复前先写本机备份，并列出云端快照类型、时间、来源设备与条数。
+选择同步目录与版本；列出云端快照类型、时间、来源设备与条数，恢复前建议先手动备份。
 
 ## 🛫 快速开始
 
@@ -120,11 +121,14 @@ xcodebuild \
 └── *.categories.json
 ```
 
-- `record-backup-*.json`：移动端 JSON 快照，包含账单、预算、工资、年终奖、存款、分类和手动银行。
+- `record-backup-*.json`：移动端 JSON 版本快照，包含账单、预算、工资、年终奖、存款、分类和手动银行。
+- `record-pending-bills.json`：待确认账单实时同步文件，不是版本快照。
+- `record-merchant-categories.json`：自动学习商户分类映射实时同步文件，不是版本快照。
+- 版本恢复不会覆盖上述两个实时文件；详见协议第 11、12 节。
 - `record_*.db`：桌面版 SQLite 快照，恢复时保留本机内置银行，导入桌面端自定义银行。
 - `latest.json`：桌面端版本提示，移动端不读取。
 - 不使用 CloudKit / OneDrive SDK；依赖系统文件同步，不做条目级冲突合并。
-- 恢复前自动把本机数据写入备份，避免误操作覆盖。
+- 恢复前建议先手动备份；恢复本身不会自动生成恢复前快照。
 
 协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)。
 
@@ -142,6 +146,18 @@ xcodebuild \
 - 选择「保留历史数据」会记录当前税率表版本，避免每次启动重复提示。
 - 选择「重算」只更新税额和税率，不改动基本工资、加班费、奖金和五险一金。
 
+### 录屏账单识别
+
+1. 快捷指令中新建快捷指令，接收分享面板的视频。
+2. 添加「导入账单录屏」动作，把快捷指令输入连接到「录屏」参数。
+3. 在相册分享录屏时运行该快捷指令，App 会本地抽帧 OCR 并生成待确认账单。
+4. 识别成功后切回账单页并打开大悬浮窗，可修改、删除、清空，最后批量确认入账；取消会保留修改。
+5. 动作同时输出 JSON（`count` + `items`），可在快捷指令下一步用「获取字典」解析。
+
+待确认数据写入 `pending-bills.json`，并同步到用户选择的同步目录 `record-pending-bills.json`；录屏视频只用于本次识别，不保存、不参与云同步。
+
+修改分类或子分类时，会自动学习商户到分类的映射，保存到本机 `merchant-categories.json` 并实时同步为 `record-merchant-categories.json`；后续识别优先使用学习结果。
+
 ## 🗂 数据存储
 
 本机：
@@ -154,6 +170,8 @@ Library/Application Support/Record.store
 - 工资算税配置：`UserDefaults` key `record.payroll.preferences.v1`。
 - 预算配置：`UserDefaults` key `record.budget.preferences.v1`。
 - 搜索历史：`UserDefaults` key `record.search.history.v1`。
+- 录屏待确认数据：`Application Support/pending-bills.json`；同步目录同名文件为 `record-pending-bills.json`。
+- 商户分类学习映射：`Application Support/merchant-categories.json`；同步目录同名文件为 `record-merchant-categories.json`。
 - 内置银行：SwiftData `Bank` 表，`isSystem == true`；首次安装/升级时本地补齐，不写入云快照。
 - 手动银行：`isSystem == false`，写入 JSON 快照的 `customBanks`。
 
@@ -168,6 +186,7 @@ Record-iOS/
 │   │   ├── Ledger/             # 账单、详情、记一笔、搜索、筛选
 │   │   ├── Analysis/           # 概览、年度、时间线、分类下钻
 │   │   ├── Assets/             # 预算、工资、存款、银行管理
+│   │   ├── Pending/            # 录屏 OCR、待确认账单、快捷指令入口
 │   │   └── Settings/           # 同步、Excel 导入导出、桌面快照
 │   ├── Models/                 # SwiftData 模型、种子数据、个税计算
 │   ├── Design/                 # 主题、通用组件、日期选择、Toast

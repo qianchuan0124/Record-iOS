@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum CategorySeed {
-    static let entries: [(name: String, icon: String, colorHex: String, order: Int, parent: String?)] = [
+    nonisolated static let entries: [(name: String, icon: String, colorHex: String, order: Int, parent: String?)] = [
         ("餐饮", "餐", "#FF7A45", 0, nil),
         ("三餐", "餐", "#FF7A45", 1, "餐饮"),
         ("早餐", "餐", "#FF7A45", 2, "餐饮"),

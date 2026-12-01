@@ -102,6 +102,10 @@ enum L10n {
         static let emptyFiltered = L10nCore.string("ledger_empty_filtered")
         /// 本月还没有账单，点下方 ＋ 记一笔
         static let emptyMonth = L10nCore.string("ledger_empty_month")
+        /// 查看上月 · %@
+        static func emptyMonthPrevious(_ p1: CVarArg) -> String {
+            L10nCore.string("ledger_empty_month_previous", p1)
+        }
         /// 金额范围
         static let filterAmountRange = L10nCore.string("ledger_filter_amount_range")
         /// 应用筛选
@@ -346,10 +350,20 @@ enum L10n {
         static let budgetIncomeMode = L10nCore.string("assets_budget_income_mode")
         /// 下月收入
         static let budgetIncomeNext = L10nCore.string("assets_budget_income_next")
+        /// 下下月到手
+        static let budgetIncomeNextNext = L10nCore.string("assets_budget_income_next_next")
         /// 下月到手
         static let budgetIncomeNextShort = L10nCore.string("assets_budget_income_next_short")
+        /// 上月到手
+        static let budgetIncomePrevious = L10nCore.string("assets_budget_income_previous")
         /// 预算项
         static let budgetItems = L10nCore.string("assets_budget_items")
+        /// 本月
+        static let budgetMonthCurrent = L10nCore.string("assets_budget_month_current")
+        /// 下月
+        static let budgetMonthNext = L10nCore.string("assets_budget_month_next")
+        /// 上月
+        static let budgetMonthPrevious = L10nCore.string("assets_budget_month_previous")
         /// 预算名称
         static let budgetName = L10nCore.string("assets_budget_name")
         /// 自然月
@@ -368,6 +382,10 @@ enum L10n {
         }
         /// 当前预算（剩余）
         static let budgetRemaining = L10nCore.string("assets_budget_remaining")
+        /// 下月预算（剩余）
+        static let budgetRemainingNext = L10nCore.string("assets_budget_remaining_next")
+        /// 上月预算（剩余）
+        static let budgetRemainingPrevious = L10nCore.string("assets_budget_remaining_previous")
         /// 预算合计
         static let budgetTotalLabel = L10nCore.string("assets_budget_total_label")
         /// 扣除
@@ -429,6 +447,14 @@ enum L10n {
         /// 本月已花 %@
         static func monthSpent(_ p1: CVarArg) -> String {
             L10nCore.string("assets_month_spent", p1)
+        }
+        /// 下月已花 %@
+        static func monthSpentNext(_ p1: CVarArg) -> String {
+            L10nCore.string("assets_month_spent_next", p1)
+        }
+        /// 上月已花 %@
+        static func monthSpentPrevious(_ p1: CVarArg) -> String {
+            L10nCore.string("assets_month_spent_previous", p1)
         }
         /// 实际到手
         static let netIncome = L10nCore.string("assets_net_income")
@@ -596,6 +622,80 @@ enum L10n {
         static let addCategory = L10nCore.string("settings_add_category")
         /// 新增子分类
         static let addSubcategory = L10nCore.string("settings_add_subcategory")
+        /// 添加 AI 服务
+        static let aiAddService = L10nCore.string("settings_ai_add_service")
+        /// API Key
+        static let aiApiKey = L10nCore.string("settings_ai_api_key")
+        /// 仅保存在本机 Keychain，不会同步到云端。
+        static let aiApiKeyHelp = L10nCore.string("settings_ai_api_key_help")
+        /// 余额
+        static let aiBalance = L10nCore.string("settings_ai_balance")
+        /// AI 服务
+        static let aiClassification = L10nCore.string("settings_ai_classification")
+        /// 接口配置
+        static let aiConnection = L10nCore.string("settings_ai_connection")
+        /// 当前
+        static let aiCurrent = L10nCore.string("settings_ai_current")
+        /// 删除
+        static let aiDelete = L10nCore.string("settings_ai_delete")
+        /// 编辑
+        static let aiEdit = L10nCore.string("settings_ai_edit")
+        /// 编辑 AI 服务
+        static let aiEditService = L10nCore.string("settings_ai_edit_service")
+        /// 启用 AI 服务
+        static let aiEnable = L10nCore.string("settings_ai_enable")
+        /// 关闭时不发起任何 AI 请求。
+        static let aiEnableHint = L10nCore.string("settings_ai_enable_hint")
+        /// 已开启
+        static let aiEnabled = L10nCore.string("settings_ai_enabled")
+        /// 接口地址
+        static let aiEndpoint = L10nCore.string("settings_ai_endpoint")
+        /// 完整 Chat Completions 接口地址，例如 https://api.deepseek.com/chat/completions
+        static let aiEndpointHelp = L10nCore.string("settings_ai_endpoint_help")
+        /// AI 服务
+        static let aiFeatures = L10nCore.string("settings_ai_features")
+        /// 获取模型
+        static let aiFetchModels = L10nCore.string("settings_ai_fetch_models")
+        /// 接口地址是完整 API 地址，Model 是请求里的模型名，例如 deepseek-chat。
+        static let aiHelp = L10nCore.string("settings_ai_help")
+        /// Model
+        static let aiModel = L10nCore.string("settings_ai_model")
+        /// 从 DeepSeek 接口获取可用模型后选择，默认 deepseek-chat。
+        static let aiModelHelp = L10nCore.string("settings_ai_model_help")
+        /// 请先填写 API Key
+        static let aiNeedKey = L10nCore.string("settings_ai_need_key")
+        /// 暂无模型
+        static let aiNoModels = L10nCore.string("settings_ai_no_models")
+        /// 还没有配置 AI 服务
+        static let aiNoService = L10nCore.string("settings_ai_no_service")
+        /// 未配置
+        static let aiNotConfigured = L10nCore.string("settings_ai_not_configured")
+        /// 启用后，当前账单分类功能会将商户、金额和日期发送到你填写的接口进行校正。默认关闭，API Key 仅保存在本机 Keychain。
+        static let aiPrivacy = L10nCore.string("settings_ai_privacy")
+        /// 启用后账单文字会发送到当前 AI 服务；API Key 仅保存本机。
+        static let aiPrivacyShort = L10nCore.string("settings_ai_privacy_short")
+        /// 隐私说明
+        static let aiPrivacyTitle = L10nCore.string("settings_ai_privacy_title")
+        /// AI 服务列表
+        static let aiProviderList = L10nCore.string("settings_ai_provider_list")
+        /// 刷新模型列表
+        static let aiRefreshModels = L10nCore.string("settings_ai_refresh_models")
+        /// 保存配置
+        static let aiSave = L10nCore.string("settings_ai_save")
+        /// AI 配置已保存
+        static let aiSaved = L10nCore.string("settings_ai_saved")
+        /// 选择 Model
+        static let aiSelectModel = L10nCore.string("settings_ai_select_model")
+        /// AI 服务
+        static let aiService = L10nCore.string("settings_ai_service")
+        /// 管理多个 AI 服务，账单分类等功能会使用当前选中的服务。
+        static let aiServiceDesc = L10nCore.string("settings_ai_service_desc")
+        /// 服务名称
+        static let aiServiceName = L10nCore.string("settings_ai_service_name")
+        /// 设为当前
+        static let aiSetCurrent = L10nCore.string("settings_ai_set_current")
+        /// AI 服务
+        static let aiTitle = L10nCore.string("settings_ai_title")
         /// 外观
         static let appearance = L10nCore.string("settings_appearance")
         /// 归档分类
@@ -664,6 +764,10 @@ enum L10n {
         static let historyQuestion = L10nCore.string("settings_history_question")
         /// iCloud 同步
         static let icloud = L10nCore.string("settings_icloud")
+        /// 导入账单截图或录屏
+        static let importBills = L10nCore.string("settings_import_bills")
+        /// 相册
+        static let importBillsValue = L10nCore.string("settings_import_bills_value")
         /// 浅色
         static let light = L10nCore.string("settings_light")
         /// 合并并归档
@@ -1046,5 +1150,70 @@ enum L10n {
         static func taxRecalculated(_ p1: CVarArg) -> String {
             L10nCore.string("toast_tax_recalculated", p1)
         }
+    }
+
+    enum Pending {
+        /// 添加失败
+        static let addFailed = L10nCore.string("pending_add_failed")
+        /// 已添加 %d 笔账单
+        static func added(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_added", p1)
+        }
+        /// 已添加 %d 笔，跳过 %d 笔已有记录
+        static func addedSkipped(_ p1: CVarArg, _ p2: CVarArg) -> String {
+            L10nCore.string("pending_added_skipped", p1, p2)
+        }
+        /// AI 校正中…
+        static let aiCorrecting = L10nCore.string("pending_ai_correcting")
+        /// 金额
+        static let amount = L10nCore.string("pending_amount")
+        /// 分类
+        static let category = L10nCore.string("pending_category")
+        /// 清空
+        static let clear = L10nCore.string("pending_clear")
+        /// 清空待确认账单？
+        static let clearConfirm = L10nCore.string("pending_clear_confirm")
+        /// 将删除全部 %d 条待确认数据，不会影响正式账单。
+        static func clearMessage(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_clear_message", p1)
+        }
+        /// 已清空待确认账单
+        static let cleared = L10nCore.string("pending_cleared")
+        /// 确认添加 %d 笔
+        static func confirm(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_confirm", p1)
+        }
+        /// %d 笔待确认
+        static func count(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_count", p1)
+        }
+        /// 已删除待确认账单
+        static let deleted = L10nCore.string("pending_deleted")
+        /// 没有待确认账单
+        static let empty = L10nCore.string("pending_empty")
+        /// 正在识别 %@
+        static func importing(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_importing", p1)
+        }
+        /// 没有新的待确认账单
+        static let noNew = L10nCore.string("pending_no_new")
+        /// 没有识别到可入账的账单
+        static let parseEmpty = L10nCore.string("pending_parse_empty")
+        /// 备注
+        static let remark = L10nCore.string("pending_remark")
+        /// 已跳过 %d 笔已有记录
+        static func skipped(_ p1: CVarArg) -> String {
+            L10nCore.string("pending_skipped", p1)
+        }
+        /// 子分类
+        static let subcategory = L10nCore.string("pending_subcategory")
+        /// 来自录屏识别，请核对后添加
+        static let subtitle = L10nCore.string("pending_subtitle")
+        /// 时间
+        static let time = L10nCore.string("pending_time")
+        /// 确认后才会写入正式账单
+        static let tip = L10nCore.string("pending_tip")
+        /// 待确认账单
+        static let title = L10nCore.string("pending_title")
     }
 }

@@ -1,10 +1,11 @@
 import SwiftUI
 import SwiftData
 
-@main
-struct RecordIOSApp: App {
-    @State private var toast = ToastCenter()
-    private let container: ModelContainer = {
+@MainActor
+enum AppEnvironment {
+    static let toast = ToastCenter()
+
+    static let container: ModelContainer = {
         let schema = Schema([
             RecordItem.self,
             CategoryItem.self,
@@ -23,12 +24,4 @@ struct RecordIOSApp: App {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }()
-
-    var body: some Scene {
-        WindowGroup {
-            ContentView()
-                .environment(toast)
-        }
-        .modelContainer(container)
-    }
 }

@@ -51,8 +51,15 @@ struct LedgerView: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    if dayGroups.isEmpty {
-                        EmptyHint(text: filter.isActive ? L10n.Ledger.emptyFiltered : L10n.Ledger.emptyMonth)
+                    if monthRecords.isEmpty {
+                        let previousMonth = month.addingMonths(-1)
+                        EmptyHint(
+                            text: L10n.Ledger.emptyMonth,
+                            actionTitle: L10n.Ledger.emptyMonthPrevious(DateText.monthTitle(previousMonth)),
+                            action: { month = previousMonth }
+                        )
+                    } else if dayGroups.isEmpty {
+                        EmptyHint(text: L10n.Ledger.emptyFiltered)
                     } else {
                         ForEach(dayGroups) { group in
                             daySection(group)

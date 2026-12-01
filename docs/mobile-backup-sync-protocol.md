@@ -1,8 +1,8 @@
-# 移动端备份同步协议 v1.3
+# 移动端备份同步协议 v1.4
 
 > 对应实现：`Record-iOS/Features/Settings/SyncFolderService.swift`
 > 适用版本：iOS App 当前 JSON 快照格式
-> 最后更新：2026-11-22
+> 最后更新：2026-12-01
 
 ## 1. 传输方式
 
@@ -20,8 +20,14 @@ iOS 端不经过业务后端，也不调用任何远端记账服务。
 
 ```
 record-backup-yyyyMMdd-HHmmss.json
+record-pending-bills.json
+record-merchant-categories.json
 ```
 
+- `record-backup-*.json`：版本快照，参与列表展示和恢复，最多保留最近 5 份。
+- `record-pending-bills.json`：待确认账单实时同步文件，固定文件名，不参与版本裁剪。
+- `record-merchant-categories.json`：自动学习商户分类映射实时同步文件，固定文件名，不参与版本裁剪。
+- 两个实时同步文件都不是版本快照，不进入 `record-backup-*` 的恢复流程。
 - 编码：UTF-8
 - 内容：格式化 JSON（`.prettyPrinted`、`.sortedKeys`）
 - 日期：ISO 8601（`JSONEncoder.dateEncodingStrategy = .iso8601`）
@@ -77,6 +83,8 @@ record-backup-yyyyMMdd-HHmmss.json
 | `budgets` | `BudgetDTO[]` | 是 | 预算项 |
 | `budgetSettings` | `BudgetSettingsDTO` | 否 | 预算周期/收入口径；老快照可以没有 |
 | `payrollSettings` | `PayrollSettingsDTO` | 否 | 工资算税配置；老快照可以没有 |
+
+`record-pending-bills.json` 和 `record-merchant-categories.json` 是独立文件，不在这份版本快照的顶层字段中；详见第 11、12 节。
 
 当前实现没有显式 `schemaVersion` 字段；解码以字段是否存在为准。建议下一版本增加：
 
@@ -304,10 +312,12 @@ record-backup-yyyyMMdd-HHmmss.json
 
 ```text
 <用户选择的同步根目录>/
-├── record-backup-20261122-162600.json   移动端快照
-├── Record备份-20261122/                 移动端可选目录
+├── record-backup-20261122-162600.json   移动端版本快照
+├── record-pending-bills.json              待确认账单实时同步
+├── record-merchant-categories.json        商户分类映射实时同步
+├── Record备份-20261122/                   移动端可选目录
 │   └── record-backup-20261122-150000.json
-└── 记账清单/                            桌面端固定目录
+└── 记账清单/                              桌面端固定目录
     ├── latest.json
     ├── record_20261122_101500_a1b2_manual.db
     └── record_20261122_101500_a1b2_manual.db.categories.json
@@ -320,6 +330,7 @@ record-backup-yyyyMMdd-HHmmss.json
 - 桌面端 `latest.json` 是桌面端版本提示文件，移动端当前不作为版本来源，也不解析；移动端以实际 JSON/`.db` 文件列表为准。
 - 桌面端 `.db` 旁的 `.categories.json` 是分类侧车文件，移动端恢复 `.db` 时会读取。
 - 移动端 JSON 不写入 `latest.json`；桌面端扫描 JSON 时也不依赖 `latest.json`。
+- 桌面端应忽略 `record-pending-bills.json` 和 `record-merchant-categories.json`，它们不是版本快照，也不参与桌面端业务库恢复。
 
 建议用户两端选择同一个同步根目录，或桌面端使用默认的 `记账清单/`、移动端选择该 `记账清单/`。移动端不扫描同步根目录的上级目录，桌面端会扫描其上级目录，这是两端扫描范围的差异。
 
@@ -428,11 +439,184 @@ hardware: {
 ## 10. 安全与隐私注意
 
 - 快照是明文 JSON，包含账单、备注、工资、个税、存款、预算以及硬件型号标识等敏感数据。
+- `record-pending-bills.json` 和 `record-merchant-categories.json` 也是明文文件，可能包含商户、金额、日期和分类映射，需按同等敏感级别保护。
 - 安全性依赖用户选择的存储位置和系统文件保护；App 不做额外加密。
 - 不要把快照发送到未授权的第三方服务。
 - 若后续需要跨账号/跨组织同步，应增加加密、签名、版本和冲突解决机制，而不是直接复用当前“整库覆盖”语义。
 
-## 11. 代码位置
+## 11. 待确认账单同步文件
+
+### 11.1 文件
+
+- 云端文件名：`record-pending-bills.json`
+- 本地文件名：`pending-bills.json`（Application Support）
+- 类型：固定名字的实时同步文件
+- 不参与 `record-backup-*` 的版本列表、裁剪和整库恢复
+- 不保存原始录屏、图片或视频
+
+### 11.2 JSON 结构
+
+```json
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "UUID",
+      "date": "2026-11-30T14:51:00Z",
+      "amount": 69.0,
+      "typeRaw": "expense",
+      "category": "交通",
+      "subCategory": "打车",
+      "remark": "滴滴出行",
+      "createdAt": "2026-11-30T14:52:00Z",
+      "updatedAt": "2026-11-30T14:52:00Z"
+    }
+  ],
+  "tombstones": [
+    {
+      "id": "UUID",
+      "deletedAt": "2026-11-30T15:00:00Z"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | int | 当前为 `1` |
+| `items[].id` | UUID | 本地唯一标识 |
+| `items[].date` | ISO8601 | 账单时间 |
+| `items[].amount` | double | 正数金额 |
+| `items[].typeRaw` | string | `expense` / `income` |
+| `items[].category` | string | 一级分类 |
+| `items[].subCategory` | string | 子分类 |
+| `items[].remark` | string | 商户或备注 |
+| `items[].createdAt` | ISO8601 | 创建时间 |
+| `items[].updatedAt` | ISO8601 | 最后修改时间 |
+| `tombstones[].id` | UUID | 已删除记录 |
+| `tombstones[].deletedAt` | ISO8601 | 删除时间 |
+
+### 11.3 同步与冲突
+
+- 启动、回到前台、从相册导入、修改或删除待确认账单时同步。
+- 本地和远端按 `id` 合并，保留 `updatedAt` 更新的版本。
+- `tombstones` 按 `id` 合并，保留更晚的 `deletedAt`；只保留最近 90 天。
+- 如果记录 `updatedAt <= deletedAt`，视为已删除。
+- 合并后按指纹去重：`分钟时间 | 金额 | 分类 | 子分类`；同一指纹保留 `updatedAt` 更新的记录。
+- 排序：按账单日期倒序。
+- 当前没有独立加密、签名或校验和。
+
+### 11.4 与正式账单的关系
+
+- 待确认账单不会自动进入正式账单；只有点击「确认添加」才写入 SwiftData。
+- 确认后会从待确认文件移除并写入 tombstone。
+- 删除单条、清空全部、过滤与正式账单重复的记录，都会写 tombstone。
+- 在悬浮窗口修改后点击取消，会先批量写回待确认文件，再关闭窗口。
+- 版本快照恢复不会覆盖待确认文件。
+
+## 12. 自动学习商户分类映射
+
+### 12.1 文件
+
+- 云端文件名：`record-merchant-categories.json`
+- 本地文件名：`merchant-categories.json`（Application Support）
+- 类型：固定名字的实时同步文件
+- 不参与版本快照恢复
+
+### 12.2 JSON 结构
+
+```json
+{
+  "version": 1,
+  "rules": [
+    {
+      "merchantKey": "中国电信",
+      "category": "居家",
+      "subCategory": "话费",
+      "hits": 3,
+      "updatedAt": "2026-12-01T10:00:00Z"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `version` | int | 当前为 `1` |
+| `merchantKey` | string | 归一化后的商户 key |
+| `category` | string | 学习到的一级分类 |
+| `subCategory` | string | 学习到的子分类 |
+| `hits` | int | 学习命中次数 |
+| `updatedAt` | ISO8601 | 最后学习时间 |
+
+### 12.3 学习规则
+
+- 用户在待确认页修改一级分类或子分类时，立即学习。
+- 商户 key 的归一化：去空白、标点、符号，只保留字母/数字/汉字，再转小写。
+- 忽略空 key、长度小于 2 的 key，以及「其他」「打开」「关闭」。
+- 首次学习创建规则；再次学习增加 `hits` 并更新 `updatedAt`。
+- 同一商户多个分类时，以最后修改时间为准；`updatedAt` 相同则 `hits` 大者优先。
+- 学习映射在本地和云端立即写入；App 启动/回前台时再做一次远端合并。
+- 当前没有删除映射的 UI；删除文件或手动编辑文件可清理规则。
+
+### 12.4 应用顺序
+
+新识别账单的最终分类顺序：
+
+1. OCR + 本地关键词规则；
+2. AI 服务校正（若启用）；
+3. 自动学习映射覆盖；
+4. 进入待确认页，用户仍可手动修改。
+
+因此，用户手动学习过的商户分类优先于 AI 和内置关键词规则。
+
+### 12.5 与版本快照的关系
+
+- 学习映射不写入 `record-backup-*`。
+- 恢复版本快照不会清空或覆盖学习映射。
+- 换设备时，只要选择同一个同步文件夹，映射文件会独立同步。
+
+## 13. 使用方式与功能说明
+
+### 13.1 首次配置
+
+1. 打开「设置 → 数据 → iCloud 同步」。
+2. 选择一个文件夹；建议使用 iCloud Drive 中的固定目录。
+3. 可选开启自动备份；自动备份回前台检查，间隔大于 5 分钟才写入。
+4. 无需登录业务账号，App 不建立 HTTP/WebSocket 同步连接。
+
+### 13.2 导入待确认账单
+
+1. 长按 App 图标选择「导入账单截图或录屏」，或从「设置 → 数据 → 导入账单截图或录屏」进入。
+2. 选择图片或录屏，最多 20 个，按顺序识别。
+3. 识别完成后自动切回「账单」并打开待确认悬浮窗。
+4. 在悬浮窗修改时间、金额、分类、子分类、备注；点击取消会把修改写回待确认文件，点击确认才进入正式账单。
+5. 删除单条或清空会写 tombstone；离开账单页会自动收起悬浮窗，只保留悬浮按钮。
+
+### 13.3 自动学习分类
+
+1. 在待确认页修改分类或子分类。
+2. 映射立即保存到 `record-merchant-categories.json`。
+3. 下次导入同一商户时，学习映射会覆盖关键词/AI 分类。
+4. 映射只影响之后的新识别，不反推已有正式账单。
+
+### 13.4 版本备份与恢复
+
+1. 「iCloud 同步」中手动备份，或开启自动备份。
+2. 版本文件为 `record-backup-yyyyMMdd-HHmmss.json`，只保留最近 5 份。
+3. 恢复是整库覆盖：账单、分类、自定义银行、存款、工资、年终奖、预算和设置。
+4. 待确认账单和分类映射是独立的实时文件，不在版本快照内，也不会被版本恢复覆盖。
+5. 恢复前 App 建议先手动备份；恢复本身不会自动生成恢复前快照。
+
+### 13.5 多端与隐私
+
+- 只有同步文件夹位于 iCloud Drive 且登录同一 Apple ID 时，才会由系统跨设备同步。
+- 桌面端应忽略两个实时文件；版本快照仍按原协议互认。
+- 待确认账单、分类映射、版本快照都是明文 JSON。
+- AI 服务的 Endpoint、Model 和 API Key 不进入同步目录；API Key 仅保存在本机 Keychain。
+- 原始录屏、截图和待确认媒体文件不上传。
+
+## 14. 代码位置
 
 - 快照写入/读取/恢复：`Record-iOS/Features/Settings/SyncFolderService.swift`
 - 移动端目录扫描（含 `记账清单/`、`Record备份-*`）：`SyncFolderService.loadBackups`
@@ -443,3 +627,7 @@ hardware: {
 - 版本列表/对比 UI：`Record-iOS/Features/Settings/SettingsView.swift`
 - 桌面 `.db` 导入：`Record-iOS/Features/Settings/DesktopSnapshot.swift`
 - 自动备份触发：`Record-iOS/ContentView.swift`
+- 待确认账单同步/合并：`Record-iOS/Features/Pending/PendingBillStore.swift`
+- 待确认账单模型：`Record-iOS/Features/Pending/PendingBill.swift`
+- 商户分类学习/合并：`Record-iOS/Features/Pending/CategoryLearningStore.swift`
+- AI 分类与内容校正：`Record-iOS/Features/Pending/AIClassificationService.swift`

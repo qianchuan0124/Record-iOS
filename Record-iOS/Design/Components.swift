@@ -306,15 +306,33 @@ struct DatePickerOverlay: View {
 
 struct EmptyHint: View {
     let text: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             Image(systemName: "tray")
                 .font(.system(size: 30))
                 .foregroundStyle(Theme.text3)
             Text(text)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.text3)
+
+            if let actionTitle, let action {
+                Button(action: action) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(actionTitle)
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(Theme.brandSoft, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 46)

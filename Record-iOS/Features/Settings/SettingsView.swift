@@ -10,12 +10,14 @@ struct SettingsView: View {
     @AppStorage("record.sync.folderName") private var syncFolderName = ""
     @AppStorage("record.sync.lastBackupText") private var lastBackup = ""
     @AppStorage("record.appearance") private var appearance = "system"
+    @AppStorage(AIConfiguration.enabledKey) private var aiEnabled = false
     @State private var showSync = false
     @State private var showData = false
     @State private var showCategories = false
     @State private var showClearDataAlert = false
     @State private var showFeedback = false
     @State private var showAppearance = false
+    @State private var showAI = false
     @State private var didHandleLaunchArgs = false
 
     var body: some View {
@@ -48,6 +50,34 @@ struct SettingsView: View {
                                 color: "10B981",
                                 title: L10n.Settings.icloud,
                                 value: syncValue
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        rowDivider
+
+                        Button {
+                            AppRouter.shared.requestBillImport()
+                        } label: {
+                            settingsRow(
+                                icon: "photo.on.rectangle",
+                                color: "8B5CF6",
+                                title: L10n.Settings.importBills,
+                                value: L10n.Settings.importBillsValue
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        rowDivider
+
+                        NavigationLink {
+                            AIServiceSettingsView()
+                        } label: {
+                            settingsRow(
+                                icon: "sparkles",
+                                color: "F59E0B",
+                                title: L10n.Settings.aiClassification,
+                                value: aiEnabled ? L10n.Settings.aiEnabled : L10n.Settings.aiNotConfigured
                             )
                         }
                         .buttonStyle(.plain)
@@ -148,6 +178,9 @@ struct SettingsView: View {
             .navigationDestination(isPresented: $showCategories) {
                 CategoryManageView()
             }
+            .navigationDestination(isPresented: $showAI) {
+                AIServiceSettingsView()
+            }
             .sheet(isPresented: $showAppearance) {
                 AppearancePickerView(selection: $appearance)
             }
@@ -170,6 +203,7 @@ struct SettingsView: View {
                 if CommandLine.arguments.contains("-openData") { showData = true }
                 if CommandLine.arguments.contains("-openCategories") { showCategories = true }
                 if CommandLine.arguments.contains("-openAppearance") { showAppearance = true }
+                if CommandLine.arguments.contains("-openAI") { showAI = true }
             }
             #endif
         }

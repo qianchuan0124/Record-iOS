@@ -19,6 +19,22 @@ private enum AssetMode: String, CaseIterable, Identifiable {
     }
 }
 
+private enum BudgetMonthTab: Int, CaseIterable, Identifiable {
+    case previous = -1
+    case current = 0
+    case next = 1
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .previous: L10n.Assets.budgetMonthPrevious
+        case .current: L10n.Assets.budgetMonthCurrent
+        case .next: L10n.Assets.budgetMonthNext
+        }
+    }
+}
+
 struct AssetsView: View {
     @State private var didHandleLaunchArgs = false
     @Environment(\.modelContext) private var context
@@ -44,6 +60,7 @@ struct AssetsView: View {
     @State private var editingBudget: BudgetItem?
     @State private var deleteRequest: DeleteRequest?
     @State private var budgetPreferences = BudgetPreferences.load()
+    @State private var budgetMonthTab: BudgetMonthTab = .current
     @State private var showBudgetSettings = false
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
     @State private var showRecalcAlert = false
@@ -110,8 +127,12 @@ struct AssetsView: View {
 
     private var totalBudget: Double { budgets.reduce(0) { $0 + $1.amount } }
 
+    private var budgetMonth: Date {
+        Date().startOfMonth.addingMonths(budgetMonthTab.rawValue)
+    }
+
     private var monthExpense: Double {
-        let range = budgetPreferences.expenseRange()
+        let range = budgetPreferences.expenseRange(now: budgetMonth)
         return records
             .filter {
                 $0.type == .expense &&
@@ -123,7 +144,7 @@ struct AssetsView: View {
     }
 
     private var monthIncome: Double {
-        let range = budgetPreferences.incomeRange()
+        let range = budgetPreferences.incomeRange(now: budgetMonth)
         let salaryIncome = salaries
             .filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
             .reduce(0) { $0 + $1.netPay }
@@ -137,16 +158,33 @@ struct AssetsView: View {
         monthIncome - totalBudget
     }
 
+    private var budgetRemainingTitle: String {
+        switch budgetMonthTab {
+        case .previous: L10n.Assets.budgetRemainingPrevious
+        case .current: L10n.Assets.budgetRemaining
+        case .next: L10n.Assets.budgetRemainingNext
+        }
+    }
+
     private var budgetSpentLabel: String {
-        budgetPreferences.cycleEnabled
-            ? L10n.Assets.periodSpent(Money.string(monthExpense))
-            : L10n.Assets.monthSpent(Money.string(monthExpense))
+        if budgetPreferences.cycleEnabled {
+            return L10n.Assets.periodSpent(Money.string(monthExpense))
+        }
+        switch budgetMonthTab {
+        case .previous: return L10n.Assets.monthSpentPrevious(Money.string(monthExpense))
+        case .current: return L10n.Assets.monthSpent(Money.string(monthExpense))
+        case .next: return L10n.Assets.monthSpentNext(Money.string(monthExpense))
+        }
     }
 
     private var budgetIncomeLabel: String {
-        budgetPreferences.incomeMode == .next
-            ? L10n.Assets.budgetIncomeNextShort
-            : L10n.Assets.budgetIncome
+        let offset = budgetMonthTab.rawValue + (budgetPreferences.incomeMode == .next ? 1 : 0)
+        switch offset {
+        case -1: return L10n.Assets.budgetIncomePrevious
+        case 0: return L10n.Assets.budgetIncome
+        case 1: return L10n.Assets.budgetIncomeNextShort
+        default: return L10n.Assets.budgetIncomeNextNext
+        }
     }
 
     var body: some View {
@@ -668,6 +706,29 @@ struct AssetsView: View {
         .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border, lineWidth: 1) }
     }
 
+    private var budgetMonthSwitcher: some View {
+        HStack(spacing: 2) {
+            ForEach(BudgetMonthTab.allCases) { tab in
+                Button {
+                    budgetMonthTab = tab
+                } label: {
+                    Text(tab.title)
+                        .font(.system(size: 11, weight: budgetMonthTab == tab ? .semibold : .medium))
+                        .foregroundStyle(budgetMonthTab == tab ? Theme.text : Theme.text3)
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background(
+                            budgetMonthTab == tab ? Theme.surface : Color.clear,
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Theme.track, in: Capsule())
+    }
+
     private var budgetSection: some View {
         let remaining = availableBudget - monthExpense
         let progress: Double
@@ -679,33 +740,38 @@ struct AssetsView: View {
         let isOverBudget = remaining < 0
 
         return VStack(spacing: 12) {
-            VStack(spacing: 7) {
-                Text(isOverBudget ? L10n.Assets.overBudget : L10n.Assets.budgetRemaining)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.text3)
-
-                Text(Money.string(abs(remaining)))
-                    .font(.system(size: 30, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(isOverBudget ? Theme.expense : Theme.text)
-
-                Text("\(L10n.Assets.totalBudget(Money.string(availableBudget))) · \(budgetSpentLabel)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.text3)
-
-                ProgressView(value: progress)
-                    .tint(Theme.brand)
-                    .padding(.top, 4)
-
-                HStack {
-                    Spacer()
-                    Text("\(Int(progress * 100))%")
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 7) {
+                    Text(isOverBudget ? L10n.Assets.overBudget : budgetRemainingTitle)
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.text3)
+
+                    Text(Money.string(abs(remaining)))
+                        .font(.system(size: 30, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(isOverBudget ? Theme.expense : Theme.text)
+
+                    Text("\(L10n.Assets.totalBudget(Money.string(availableBudget))) · \(budgetSpentLabel)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text3)
+
+                    ProgressView(value: progress)
+                        .tint(Theme.brand)
+                        .padding(.top, 4)
+
+                    HStack {
+                        Spacer()
+                        Text("\(Int(progress * 100))%")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.text3)
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+
+                budgetMonthSwitcher
+                    .offset(x: 8, y: -6)
             }
-            .frame(maxWidth: .infinity)
-            .multilineTextAlignment(.center)
             .padding(16)
             .background(Theme.summaryGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
@@ -729,7 +795,7 @@ struct AssetsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(L10n.Assets.budgetPeriod)
                                     .font(.system(size: 13, weight: .semibold))
-                                Text(budgetPreferences.rangeText())
+                                Text(budgetPreferences.rangeText(now: budgetMonth))
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.text3)
                             }
