@@ -8,6 +8,9 @@ struct AIServiceSettingsView: View {
     @State private var editingProvider: AIProvider?
     @State private var balances: [UUID: String] = [:]
     @State private var refreshingBalances = false
+    @State private var modelOptions: [String] = []
+    @State private var loadingModels = false
+    @State private var modelError = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,9 +57,14 @@ struct AIServiceSettingsView: View {
         }
         .task {
             await refreshBalances()
+            await loadActiveModels()
         }
         .onChange(of: store.providers) { _, _ in
             Task { await refreshBalances() }
+            Task { await loadActiveModels() }
+        }
+        .onChange(of: store.activeID) { _, _ in
+            Task { await loadActiveModels() }
         }
     }
 
@@ -101,6 +109,78 @@ struct AIServiceSettingsView: View {
                     .foregroundStyle(store.activeID.flatMap { balances[$0] } == nil ? Theme.text3 : Theme.brand)
                     .monospacedDigit()
             }
+
+            if let active = store.activeProvider {
+                HStack(spacing: 8) {
+                    Text(L10n.Settings.aiModel)
+                        .font(AppFont.small)
+                        .foregroundStyle(Theme.text3)
+                    Spacer(minLength: 8)
+                    Menu {
+                        if loadingModels {
+                            Text(L10n.Settings.aiFetchModels)
+                        } else if modelOptions.isEmpty {
+                            Text("暂无模型")
+                        } else {
+                            ForEach(modelOptions, id: \.self) { model in
+                                Button {
+                                    store.setModel(model, for: active.id)
+                                } label: {
+                                    if model == active.model {
+                                        Label(model, systemImage: "checkmark")
+                                    } else {
+                                        Text(model)
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(loadingModels ? "加载中…" : active.model)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.brand)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Theme.brand)
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(Theme.brandSoft, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(loadingModels)
+                }
+
+                if !modelError.isEmpty {
+                    Text(modelError)
+                        .font(AppFont.small)
+                        .foregroundStyle(Theme.expense)
+                }
+            }
+        }
+    }
+
+    private func loadActiveModels() async {
+        guard let active = store.activeProvider else {
+            modelOptions = []
+            modelError = ""
+            return
+        }
+        let key = store.apiKey(for: active.id)
+        guard !key.isEmpty else {
+            modelOptions = []
+            modelError = ""
+            return
+        }
+        loadingModels = true
+        modelError = ""
+        defer { loadingModels = false }
+        do {
+            let fetched = try await AIModelService.shared.fetchModels(apiKey: key, endpoint: active.endpoint)
+            modelOptions = fetched.contains(active.model) ? fetched : [active.model] + fetched
+        } catch {
+            modelError = error.localizedDescription
         }
     }
 

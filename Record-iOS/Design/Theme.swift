@@ -25,6 +25,7 @@ enum Theme {
     static let selectionBorder = Color(light: 0x6C5DD3, dark: 0x3F3A5C)
     static let summaryFill = Color(light: 0xFBF9FF, dark: 0x1C1830)
     static let summaryBorder = Color(light: 0xE7E2FB, dark: 0x2F2848)
+    static let aiLink = Color(uiColor: .systemBlue)
     static let salaryTag = Color(light: 0x3B6FE0, dark: 0x8FB2FF)
     static let salaryTagBg = Color(light: 0xEBF1FE, dark: 0x1E2A44)
     static let bonusTag = Color(light: 0xB4690E, dark: 0xFFC15C)

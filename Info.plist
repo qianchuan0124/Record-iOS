@@ -20,6 +20,17 @@
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.chuanqianpersonalteam.RecordiOS</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>recordios</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>LSRequiresIPhoneOS</key>
@@ -60,6 +71,13 @@
         <string>UIInterfaceOrientationPortrait</string>
     </array>
     <key>UILaunchScreen</key>
-    <dict/>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchBackground</string>
+        <key>UIImageName</key>
+        <string>LaunchLogo</string>
+        <key>UIImageRespectsSafeAreaInsets</key>
+        <false/>
+    </dict>
 </dict>
 </plist>

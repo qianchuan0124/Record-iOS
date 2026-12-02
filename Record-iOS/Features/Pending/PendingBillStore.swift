@@ -22,6 +22,7 @@ final class PendingBillStore {
     }()
 
     private(set) var items: [PendingBill] = []
+    private(set) var isAnalyzing = false
     private var tombstones: [UUID: Date] = [:]
 
     var count: Int { items.count }
@@ -30,6 +31,15 @@ final class PendingBillStore {
     init() {
         PendingImportLog.write("store init")
         loadLocal()
+    }
+
+    func beginAnalyzing() {
+        guard !isAnalyzing else { return }
+        isAnalyzing = true
+    }
+
+    func endAnalyzing() {
+        isAnalyzing = false
     }
 
     func add(_ newItems: [PendingBill]) {

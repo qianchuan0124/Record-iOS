@@ -98,6 +98,12 @@ final class AIProviderStore {
         persist()
     }
 
+    func setModel(_ model: String, for id: UUID) {
+        guard let index = providers.firstIndex(where: { $0.id == id }) else { return }
+        providers[index].model = model
+        persist()
+    }
+
     func upsert(_ provider: AIProvider) {
         if let index = providers.firstIndex(where: { $0.id == provider.id }) {
             providers[index] = provider

@@ -9,9 +9,10 @@ import os
 nonisolated struct RecognizedImport: Sendable {
     let bills: [PendingBill]
     let lines: [String]
+    let ocrLines: [OCRLine]
 }
 
-private struct OCRLine: Sendable {
+struct OCRLine: Sendable {
     let text: String
     let midY: CGFloat
     let minX: CGFloat
@@ -70,20 +71,95 @@ actor BillVideoRecognizer {
             logger.notice("image start")
             PendingImportLog.write("image start")
             let ocrLines = recognizeImageLines(in: image)
+            let textLines = ocrLines.map(\.text)
+            if let custom = await matchingSceneProfile(in: ocrLines) {
+                let result = SceneRecognitionEngine.parse(
+                    lines: ocrLines,
+                    fallbackDate: fallbackDate,
+                    profile: custom
+                )
+                if !result.bills.isEmpty {
+                    PendingImportLog.write("image scene=\(custom.name) lines=\(ocrLines.count) bills=\(result.bills.count)")
+                    logger.notice("image scene=\(custom.name, privacy: .public) bills=\(result.bills.count)")
+                    Self.logBills(result.bills)
+                    return RecognizedImport(bills: result.bills, lines: textLines, ocrLines: ocrLines)
+                }
+            }
             let template = detectTemplate(in: ocrLines)
             let finished = parseImageLayout(
                 lines: ocrLines,
                 fallbackDate: fallbackDate,
                 template: template
             )
-            let textLines = ocrLines.map(\.text)
             PendingImportLog.write("image template=\(template.rawValue) lines=\(ocrLines.count) bills=\(finished.count)")
             logger.notice("image template=\(template.rawValue) bills=\(finished.count)")
             Self.logBills(finished)
-            return RecognizedImport(bills: finished, lines: textLines)
+            return RecognizedImport(bills: finished, lines: textLines, ocrLines: ocrLines)
         }
 
         throw BillRecognitionError.unsupportedMedia
+    }
+
+    func sceneSample(for url: URL) async throws -> (lines: [OCRLine], fallbackDate: Date) {
+        let fallbackDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            ?? Date()
+        let asset = AVURLAsset(url: url)
+        if let duration = try? await asset.load(.duration) {
+            let seconds = CMTimeGetSeconds(duration)
+            if seconds.isFinite, seconds > 0 {
+                let generator = AVAssetImageGenerator(asset: asset)
+                generator.appliesPreferredTrackTransform = true
+                generator.requestedTimeToleranceBefore = .zero
+                generator.requestedTimeToleranceAfter = .zero
+                let time = CMTime(seconds: min(0.2, seconds / 2), preferredTimescale: 600)
+                if let (image, _) = try? await generator.image(at: time) {
+                    return (recognizeImageLines(in: image), fallbackDate)
+                }
+            }
+        }
+        if let image = Self.image(at: url) {
+            return (recognizeImageLines(in: image), fallbackDate)
+        }
+        throw BillRecognitionError.unsupportedMedia
+    }
+
+    func sceneVideoSample(for url: URL) async throws -> (lines: [OCRLine], bills: [PendingBill], fallbackDate: Date) {
+        let fallbackDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            ?? Date()
+        let recognized = try await recognizeDetailed(videoURL: url)
+        return (recognized.ocrLines, recognized.bills, fallbackDate)
+    }
+
+    private func matchingSceneProfile(in lines: [OCRLine]) async -> SceneRecognitionProfile? {
+        let text = lines.map(\.text).joined(separator: " ")
+        return await MainActor.run {
+            SceneProfileStore.shared.profiles
+                .filter(\.isEnabled)
+                .compactMap { profile -> (SceneRecognitionProfile, Int, Double)? in
+                    let keywords = profile.keywords
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                    guard !keywords.isEmpty else { return nil }
+                    guard !profile.excludeKeywords.contains(where: { text.localizedCaseInsensitiveContains($0) }) else {
+                        return nil
+                    }
+                    let score = keywords.filter { text.localizedCaseInsensitiveContains($0) }.count
+                    guard score > 0 else { return nil }
+                    let ratio = Double(score) / Double(keywords.count)
+                    guard score == keywords.count || ratio >= 0.6 else { return nil }
+                    return (profile, score, ratio)
+                }
+                .sorted {
+                    if ($0.0.priority ?? 0) != ($1.0.priority ?? 0) {
+                        return ($0.0.priority ?? 0) > ($1.0.priority ?? 0)
+                    }
+                    if $0.1 != $1.1 { return $0.1 > $1.1 }
+                    if $0.2 != $1.2 { return $0.2 > $1.2 }
+                    return $0.0.updatedAt > $1.0.updatedAt
+                }
+                .first?
+                .0
+        }
     }
 
     private func recognizeImageLines(in image: CGImage) -> [OCRLine] {
@@ -360,40 +436,67 @@ actor BillVideoRecognizer {
         var seen = Set<String>()
         var bills: [PendingBill] = []
         var lines: [String] = []
+        var ocrLines: [OCRLine] = []
         var activeDate: Date?
         var detectedTemplate: BillTemplate?
+        var customProfile: SceneRecognitionProfile?
         var time = 0.0
 
         while time < seconds {
             let frameTime = CMTime(seconds: time, preferredTimescale: 600)
             if let (image, _) = try? await generator.image(at: frameTime) {
-                let ocrLines = recognizeLines(in: image)
-                appendUnique(ocrLines.map(\.text), to: &lines)
-                let frameTemplate = detectTemplate(in: ocrLines)
-                if detectedTemplate == nil || detectedTemplate == .generic {
-                    if frameTemplate != .generic {
-                        detectedTemplate = frameTemplate
+                let frameLines = recognizeLines(in: image)
+                appendUnique(frameLines, to: &ocrLines)
+                appendUnique(frameLines.map(\.text), to: &lines)
+                if customProfile == nil {
+                    if let matched = await matchingSceneProfile(in: frameLines) {
+                        if !bills.isEmpty {
+                            bills.removeAll()
+                            seen.removeAll()
+                            activeDate = nil
+                        }
+                        customProfile = matched
                     }
                 }
 
-                switch detectedTemplate ?? .generic {
-                case .generic, .wechatBill:
-                    consume(
-                        rows: ocrLines.map(\.text),
+                if let customProfile {
+                    let frameBills = SceneRecognitionEngine.parse(
+                        lines: frameLines,
                         fallbackDate: fallbackDate,
-                        activeDate: &activeDate,
-                        seen: &seen,
-                        bills: &bills
-                    )
-                case let template:
-                    let frameBills = parseImageLayout(
-                        lines: ocrLines,
-                        fallbackDate: fallbackDate,
-                        template: template
-                    )
+                        profile: customProfile
+                    ).bills
                     for bill in frameBills {
                         if seen.insert(bill.fingerprint).inserted {
                             bills.append(bill)
+                        }
+                    }
+                } else {
+                    let frameTemplate = detectTemplate(in: frameLines)
+                    if detectedTemplate == nil || detectedTemplate == .generic {
+                        if frameTemplate != .generic {
+                            detectedTemplate = frameTemplate
+                        }
+                    }
+
+                    switch detectedTemplate ?? .generic {
+                    case .generic, .wechatBill:
+                        consume(
+                            rows: frameLines.map(\.text),
+                            fallbackDate: fallbackDate,
+                            activeDate: &activeDate,
+                            seen: &seen,
+                            bills: &bills
+                        )
+                    case let template:
+                        let frameBills = parseImageLayout(
+                            lines: frameLines,
+                            fallbackDate: fallbackDate,
+                            template: template
+                        )
+                        for bill in frameBills {
+                            if seen.insert(bill.fingerprint).inserted {
+                                bills.append(bill)
+                            }
                         }
                     }
                 }
@@ -408,7 +511,13 @@ actor BillVideoRecognizer {
         logger.notice("finish frames=\(Int(ceil(seconds / interval))) bills=\(finished.count)")
         PendingImportLog.write("ocr finish bills=\(finished.count)")
         Self.logBills(finished)
-        return RecognizedImport(bills: finished, lines: lines)
+        return RecognizedImport(bills: finished, lines: lines, ocrLines: ocrLines)
+    }
+
+    private func appendUnique(_ incoming: [OCRLine], to lines: inout [OCRLine]) {
+        for line in incoming where !lines.contains(where: { $0.text == line.text }) {
+            lines.append(line)
+        }
     }
 
     private func appendUnique(_ rows: [String], to lines: inout [String]) {

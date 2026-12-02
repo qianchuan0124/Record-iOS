@@ -72,6 +72,8 @@ enum L10n {
         static let analysis = L10nCore.string("tab_analysis")
         /// 资产
         static let assets = L10nCore.string("tab_assets")
+        /// 识别视频或图片
+        static let importMedia = L10nCore.string("tab_import_media")
         /// 账单
         static let ledger = L10nCore.string("tab_ledger")
         /// 设置
@@ -1165,8 +1167,14 @@ enum L10n {
         }
         /// AI 校正中…
         static let aiCorrecting = L10nCore.string("pending_ai_correcting")
+        /// 识别不准确？试试
+        static let aiHint = L10nCore.string("pending_ai_hint")
+        /// AI 辅助识别
+        static let aiHintAction = L10nCore.string("pending_ai_hint_action")
         /// 金额
         static let amount = L10nCore.string("pending_amount")
+        /// 分析中
+        static let analyzing = L10nCore.string("pending_analyzing")
         /// 分类
         static let category = L10nCore.string("pending_category")
         /// 清空
@@ -1195,6 +1203,10 @@ enum L10n {
         static func importing(_ p1: CVarArg) -> String {
             L10nCore.string("pending_importing", p1)
         }
+        /// 进入 App 查看
+        static let intentOpenApp = L10nCore.string("pending_intent_open_app")
+        /// 识别完成
+        static let intentSuccessTitle = L10nCore.string("pending_intent_success_title")
         /// 没有新的待确认账单
         static let noNew = L10nCore.string("pending_no_new")
         /// 没有识别到可入账的账单
@@ -1205,6 +1217,8 @@ enum L10n {
         static func skipped(_ p1: CVarArg) -> String {
             L10nCore.string("pending_skipped", p1)
         }
+        /// 选择识别来源
+        static let sourceTitle = L10nCore.string("pending_source_title")
         /// 子分类
         static let subcategory = L10nCore.string("pending_subcategory")
         /// 来自录屏识别，请核对后添加
@@ -1215,5 +1229,136 @@ enum L10n {
         static let tip = L10nCore.string("pending_tip")
         /// 待确认账单
         static let title = L10nCore.string("pending_title")
+    }
+
+    enum Scene {
+        /// AI 未配置，已创建手动策略
+        static let aiFallback = L10nCore.string("scene_ai_fallback")
+        /// AI 已生成策略，请核对
+        static let aiGenerated = L10nCore.string("scene_ai_generated")
+        /// AI 生成策略中…
+        static let aiGenerating = L10nCore.string("scene_ai_generating")
+        /// AI 优化
+        static let aiOptimize = L10nCore.string("scene_ai_optimize")
+        /// AI 优化中…
+        static let aiOptimizing = L10nCore.string("scene_ai_optimizing")
+        /// 日期方向
+        static let dateDirection = L10nCore.string("scene_date_direction")
+        /// 删除场景？
+        static let deleteConfirm = L10nCore.string("scene_delete_confirm")
+        /// 添加到主账单
+        static let duplicateAddAnyway = L10nCore.string("scene_duplicate_add_anyway")
+        /// 已添加到主账单
+        static let duplicateAdded = L10nCore.string("scene_duplicate_added")
+        /// 已添加到主账单
+        static let duplicateAddedDirect = L10nCore.string("scene_duplicate_added_direct")
+        /// 主账单已有
+        static let duplicateBadge = L10nCore.string("scene_duplicate_badge")
+        /// 对比重复账单
+        static let duplicateCompareTitle = L10nCore.string("scene_duplicate_compare_title")
+        /// 继续筛选
+        static let duplicateContinue = L10nCore.string("scene_duplicate_continue")
+        /// 删除识别结果
+        static let duplicateDeleteResult = L10nCore.string("scene_duplicate_delete_result")
+        /// 已删除识别结果
+        static let duplicateDeleted = L10nCore.string("scene_duplicate_deleted")
+        /// 直接保存
+        static let duplicateDirect = L10nCore.string("scene_duplicate_direct")
+        /// 有 %d 笔与主账单重复，是否直接保存？
+        static func duplicateMessage(_ p1: CVarArg) -> String {
+            L10nCore.string("scene_duplicate_message", p1)
+        }
+        /// 待添加
+        static let duplicatePendingAdd = L10nCore.string("scene_duplicate_pending_add")
+        /// 金额相同
+        static let duplicateSameAmount = L10nCore.string("scene_duplicate_same_amount")
+        /// 发现重复账单
+        static let duplicateTitle = L10nCore.string("scene_duplicate_title")
+        /// 还没有自定义场景
+        static let empty = L10nCore.string("scene_empty")
+        /// 识别结果可手动 AI 优化
+        static let entryHint = L10nCore.string("scene_entry_hint")
+        /// 场景识别
+        static let entryTitle = L10nCore.string("scene_entry_title")
+        /// 排除关键词
+        static let excludeKeywords = L10nCore.string("scene_exclude_keywords")
+        /// 识别失败
+        static let failed = L10nCore.string("scene_failed")
+        /// 忽略正则
+        static let ignoreRegex = L10nCore.string("scene_ignore_regex")
+        /// 忽略词
+        static let ignoreWords = L10nCore.string("scene_ignore_words")
+        /// 已过滤
+        static let ignored = L10nCore.string("scene_ignored")
+        /// 已过滤 %d 项
+        static func ignoredCount(_ p1: CVarArg) -> String {
+            L10nCore.string("scene_ignored_count", p1)
+        }
+        /// 没有过滤项
+        static let ignoredEmpty = L10nCore.string("scene_ignored_empty")
+        /// 来源关键词
+        static let keywords = L10nCore.string("scene_keywords")
+        /// 图片/视频
+        static let listHint = L10nCore.string("scene_list_hint")
+        /// 导入和识别结果
+        static let listTitle = L10nCore.string("scene_list_title")
+        /// 当天没有主账单记录
+        static let mainLedgerEmpty = L10nCore.string("scene_main_ledger_empty")
+        /// 主账单
+        static let mainLedgerTitle = L10nCore.string("scene_main_ledger_title")
+        /// 手动新建
+        static let manualCreate = L10nCore.string("scene_manual_create")
+        /// 手动删除
+        static let manualDelete = L10nCore.string("scene_manual_delete")
+        /// 匹配距离
+        static let maxDistance = L10nCore.string("scene_max_distance")
+        /// 商户方向
+        static let merchantDirection = L10nCore.string("scene_merchant_direction")
+        /// 场景名称
+        static let name = L10nCore.string("scene_name")
+        /// 请输入场景名称
+        static let nameRequired = L10nCore.string("scene_name_required")
+        /// 没有解析出账单
+        static let noBills = L10nCore.string("scene_no_bills")
+        /// 正在识别样本…
+        static let ocrProcessing = L10nCore.string("scene_ocr_processing")
+        /// 选择图片或录屏
+        static let pickSample = L10nCore.string("scene_pick_sample")
+        /// 已处理
+        static let processed = L10nCore.string("scene_processed")
+        /// 识别结果
+        static let recognizedResult = L10nCore.string("scene_recognized_result")
+        /// AI 重新生成
+        static let regenerate = L10nCore.string("scene_regenerate")
+        /// 自动同步
+        static let remoteAutoSync = L10nCore.string("scene_remote_auto_sync")
+        /// 公共
+        static let remoteBadge = L10nCore.string("scene_remote_badge")
+        /// 同步
+        static let remoteSync = L10nCore.string("scene_remote_sync")
+        /// 已同步 %d 个公共策略
+        static func remoteSynced(_ p1: CVarArg) -> String {
+            L10nCore.string("scene_remote_synced", p1)
+        }
+        /// 同步中…
+        static let remoteSyncing = L10nCore.string("scene_remote_syncing")
+        /// 公共配置
+        static let remoteTitle = L10nCore.string("scene_remote_title")
+        /// 重新解析
+        static let replay = L10nCore.string("scene_replay")
+        /// 还原
+        static let restore = L10nCore.string("scene_restore")
+        /// 识别结果
+        static let result = L10nCore.string("scene_result")
+        /// 保存账单
+        static let save = L10nCore.string("scene_save")
+        /// 保存失败
+        static let saveFailed = L10nCore.string("scene_save_failed")
+        /// 已保存账单和策略
+        static let saved = L10nCore.string("scene_saved")
+        /// 导入图片或录屏，查看识别结果
+        static let subtitle = L10nCore.string("scene_subtitle")
+        /// 场景识别
+        static let title = L10nCore.string("scene_title")
     }
 }

@@ -16,6 +16,21 @@ nonisolated enum AIConfiguration {
         let apiKey: String
     }
 
+    static func chatURL(for endpoint: String) -> URL? {
+        guard var components = URLComponents(string: endpoint),
+              components.scheme == "https" else {
+            return nil
+        }
+        var path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if path.isEmpty {
+            path = "chat/completions"
+        } else if !path.hasSuffix("chat/completions") && !path.hasSuffix("completions") {
+            path += "/chat/completions"
+        }
+        components.path = "/" + path
+        return components.url
+    }
+
     static func load() -> Values {
         let defaults = UserDefaults.standard
         let providerState = AIProviderPersistence.load()
@@ -29,6 +44,59 @@ nonisolated enum AIConfiguration {
                 KeychainStore.get(service: keychainService, account: $0.id.uuidString)
             } ?? ""
         )
+    }
+}
+
+nonisolated struct AITokenUsage: Sendable, Equatable {
+    let promptTokens: Int
+    let completionTokens: Int
+    let totalTokens: Int
+    let isEstimated: Bool
+
+    init(promptTokens: Int, completionTokens: Int, totalTokens: Int? = nil, isEstimated: Bool = false) {
+        self.promptTokens = max(0, promptTokens)
+        self.completionTokens = max(0, completionTokens)
+        self.totalTokens = max(0, totalTokens ?? (self.promptTokens + self.completionTokens))
+        self.isEstimated = isEstimated
+    }
+
+    static func estimated(prompt: String, completion: String) -> AITokenUsage {
+        let promptTokens = max(1, prompt.count / 2)
+        let completionTokens = max(1, completion.count / 2)
+        return AITokenUsage(
+            promptTokens: promptTokens,
+            completionTokens: completionTokens,
+            isEstimated: true
+        )
+    }
+
+    func displayText(model: String) -> String {
+        let tokenText = isEstimated ? "约 \(totalTokens)" : "\(totalTokens)"
+        return "本次 \(tokenText) tokens · 费用约 ¥\(costText(for: model))"
+    }
+
+    private func costText(for model: String) -> String {
+        let rates = Self.rates(for: model)
+        let cost = Double(promptTokens) / 1_000_000 * rates.input
+            + Double(completionTokens) / 1_000_000 * rates.output
+        if cost < 0.01 {
+            return String(format: "%.4f", cost)
+        }
+        if cost < 1 {
+            return String(format: "%.3f", cost)
+        }
+        return String(format: "%.2f", cost)
+    }
+
+    private static func rates(for model: String) -> (input: Double, output: Double) {
+        let value = model.lowercased()
+        if value.contains("flash") {
+            return (input: 0.50, output: 2.00)
+        }
+        if value.contains("pro") {
+            return (input: 4.00, output: 16.00)
+        }
+        return (input: 2.00, output: 8.00)
     }
 }
 
@@ -66,18 +134,17 @@ actor AIClassificationService {
         let items: [Item]
     }
 
-    func correct(_ bills: [PendingBill], lines: [String] = []) async -> [PendingBill] {
+    func correct(_ bills: [PendingBill], lines: [String] = [], instruction: String = "") async -> [PendingBill] {
         let config = AIConfiguration.load()
         guard config.enabled, !bills.isEmpty, !config.apiKey.isEmpty else { return bills }
-        guard let url = URL(string: config.endpoint),
-              url.scheme == "https" else {
+        guard let url = AIConfiguration.chatURL(for: config.endpoint) else {
             PendingImportLog.write("ai skipped invalid endpoint")
             return bills
         }
 
         let allowed = Self.allowedCategories()
         guard !allowed.isEmpty else { return bills }
-        let prompt = Self.prompt(for: bills, lines: lines, allowed: allowed)
+        let prompt = Self.prompt(for: bills, lines: lines, allowed: allowed, instruction: instruction)
         let body = ChatRequest(
             model: config.model,
             messages: [
@@ -128,7 +195,7 @@ actor AIClassificationService {
         )
     }
 
-    private static func prompt(for bills: [PendingBill], lines: [String], allowed: Set<String>) -> String {
+    private static func prompt(for bills: [PendingBill], lines: [String], allowed: Set<String>, instruction: String) -> String {
         let categories = allowed.sorted().joined(separator: "、")
         let rows: [[String: Any]] = bills.map { bill in
             [
@@ -145,6 +212,7 @@ actor AIClassificationService {
         let ocrText = lines.enumerated()
             .map { "\($0.offset + 1). \($0.element)" }
             .joined(separator: "\n")
+        let extra = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         return """
         分类列表：\(categories)
 
@@ -159,6 +227,7 @@ actor AIClassificationService {
         - merchant 必须来自 OCR 行，不能编造
         - category/subCategory 必须来自分类列表
         - 无法确定时保留原值
+        \(extra.isEmpty ? "" : "- 本轮额外要求：\(extra)")
 
         输出：
         {"items":[{"id":"账单id","date":"2026-11-25 14:52","merchant":"商户","category":"分类","subCategory":"子分类"}]}

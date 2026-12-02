@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 enum AppTab: String, CaseIterable, Identifiable {
     case ledger
@@ -35,17 +36,18 @@ struct ContentView: View {
     @Environment(ToastCenter.self) private var toast
     @Environment(PendingBillStore.self) private var pendingBills
     @Environment(AppRouter.self) private var appRouter
-    @Query private var categories: [CategoryItem]
-    @Query private var banks: [Bank]
+    @State private var sceneRecords = SceneRecognitionRecordStore.shared
     @State private var tab: AppTab = .ledger
     @State private var showEditor = false
-    @State private var showPendingBills = false
     @State private var showMediaPicker = false
     @State private var selectedMedia: [PhotosPickerItem] = []
-    @State private var isImporting = false
-    @State private var importProgress = ""
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
     @State private var showRecalcAlert = false
+    @State private var showSceneFromPending = false
+    @State private var pendingSceneRecordID: UUID?
+    @State private var pendingSceneSources: [SceneRecognitionRecord] = []
+    @State private var showPendingSourcePicker = false
+    @State private var debugShowScene = false
     @AppStorage("record.appearance") private var appearance = "system"
 
     var body: some View {
@@ -61,44 +63,24 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            CustomTabBar(selection: $tab) {
-                showEditor = true
-            }
+            CustomTabBar(
+                selection: $tab,
+                onAdd: { showEditor = true }
+            )
         }
         .background(Theme.background.ignoresSafeArea())
         .overlay {
-            if isImporting {
-                Color.black.opacity(0.16)
-                    .ignoresSafeArea()
-                    .overlay {
-                        VStack(spacing: 10) {
-                            ProgressView()
-                                .controlSize(.large)
-                            if !importProgress.isEmpty {
-                                Text(importProgress)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Theme.text2)
-                            }
-                        }
-                        .padding(22)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if pendingBills.hasPending {
-                pendingBillsButton
-            }
-        }
-        .overlay {
-            if showPendingBills {
-                PendingBillsFloatingWindow(items: pendingBills.items) {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        showPendingBills = false
+            GeometryReader { geo in
+                let unprocessed = sceneRecords.unprocessedBillCount
+                if unprocessed > 0 || pendingBills.isAnalyzing {
+                    PendingBillsFloatingButton(
+                        count: unprocessed,
+                        isAnalyzing: pendingBills.isAnalyzing,
+                        containerSize: geo.size
+                    ) {
+                        openPendingScene()
                     }
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                .zIndex(20)
             }
         }
         .overlay { ToastHost() }
@@ -106,6 +88,23 @@ struct ContentView: View {
         .preferredColorScheme(preferredScheme)
         .sheet(isPresented: $showEditor) {
             RecordEditorView()
+        }
+        .fullScreenCover(isPresented: $showSceneFromPending) {
+            NavigationStack {
+                SceneRecognitionListView(initialRecordID: pendingSceneRecordID)
+            }
+        }
+        .confirmationDialog(
+            L10n.Pending.sourceTitle,
+            isPresented: $showPendingSourcePicker,
+            titleVisibility: .visible
+        ) {
+            ForEach(pendingSceneSources) { source in
+                Button(pendingSourceLabel(source)) {
+                    presentScene(recordID: source.id)
+                }
+            }
+            Button(L10n.Common.cancel, role: .cancel) {}
         }
         .photosPicker(
             isPresented: $showMediaPicker,
@@ -118,6 +117,18 @@ struct ContentView: View {
         .onChange(of: selectedMedia) { _, items in
             importMedia(items)
         }
+        #if DEBUG
+        .task {
+            if CommandLine.arguments.contains("-sceneRoot") {
+                debugShowScene = true
+            }
+        }
+        .fullScreenCover(isPresented: $debugShowScene) {
+            NavigationStack {
+                SceneRecognitionListView()
+            }
+        }
+        #endif
         .onChange(of: appRouter.importRequest) { _, request in
             guard request != nil else { return }
             presentImportRequest()
@@ -125,8 +136,8 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .importBillRequested)) { _ in
             presentImportRequest()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .pendingReviewRequested)) { _ in
-            presentPendingReviewRequest()
+        .onReceive(NotificationCenter.default.publisher(for: .sceneReviewRequested)) { _ in
+            presentSceneReviewRequest()
         }
         .alert(L10n.Assets.recalcTitle, isPresented: $showRecalcAlert) {
             Button(L10n.Assets.recalcKeep, role: .cancel) {
@@ -145,33 +156,40 @@ struct ContentView: View {
         } message: {
             Text(L10n.Assets.recalcMessage(recalcAdjustments.count))
         }
-        .onChange(of: tab) { _, newTab in
-            if newTab != .ledger, showPendingBills {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    showPendingBills = false
-                }
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 pendingBills.syncWithCloud()
                 CategoryLearningStore.shared.syncWithCloud()
+                SceneProfileStore.shared.syncWithCloud()
+                SceneProfileSampleStore.shared.syncWithCloud()
+                Task { await ScenePublicProfileService.sync() }
                 prunePendingDuplicates()
-                SyncFolderService.autoBackupIfNeeded(context: context)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    SyncFolderService.autoBackupIfNeeded(context: context)
+                }
                 PendingImportLog.write("scene active import=\(appRouter.importRequest != nil)")
                 presentImportRequest()
+                presentSceneReviewRequest()
             }
         }
         .task {
             pendingBills.syncWithCloud()
+            await Task.yield()
             CategoryLearningStore.shared.syncWithCloud()
+            await Task.yield()
+            SceneProfileStore.shared.syncWithCloud()
+            SceneProfileSampleStore.shared.syncWithCloud()
+            Task { await ScenePublicProfileService.sync() }
             prunePendingDuplicates()
             PendingImportLog.write("content task import=\(appRouter.importRequest != nil)")
             presentImportRequest()
-            presentPendingReviewRequest()
-            CategorySeed.seedIfNeeded(context, existing: categories)
-            BankSeed.seedIfNeeded(context, existing: banks)
-            var currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? banks
+            presentSceneReviewRequest()
+            let initialCategories = (try? context.fetch(FetchDescriptor<CategoryItem>())) ?? []
+            let initialBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? []
+            CategorySeed.seedIfNeeded(context, existing: initialCategories)
+            BankSeed.seedIfNeeded(context, existing: initialBanks)
+            var currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? initialBanks
             BankSeed.repairDefaultBanksIfNeeded(context, existing: currentBanks)
             currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? currentBanks
             BankSeed.seedFullCatalogIfNeeded(context, existing: currentBanks)
@@ -184,9 +202,6 @@ struct ContentView: View {
             }
             if CommandLine.arguments.contains("-openEditor") {
                 showEditor = true
-            }
-            if CommandLine.arguments.contains("-openPending") {
-                showPendingBills = true
             }
             if CommandLine.arguments.contains("-dark") {
                 appearance = "dark"
@@ -234,13 +249,11 @@ struct ContentView: View {
         }
     }
 
-    private func presentPendingReviewRequest() {
-        guard appRouter.pendingReviewRequest != nil else { return }
-        appRouter.consumePendingReviewRequest()
-        guard pendingBills.hasPending else { return }
-        tab = .ledger
-        withAnimation(.easeInOut(duration: 0.18)) {
-            showPendingBills = true
+    private func presentSceneReviewRequest() {
+        guard let recordID = appRouter.sceneReviewRequest else { return }
+        appRouter.consumeSceneReviewRequest()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            presentScene(recordID: recordID)
         }
     }
 
@@ -253,16 +266,14 @@ struct ContentView: View {
     private func importMedia(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         Task { @MainActor in
-            isImporting = true
+            pendingBills.beginAnalyzing()
             defer {
-                isImporting = false
-                importProgress = ""
+                pendingBills.endAnalyzing()
                 selectedMedia = []
             }
 
             var recognizedCount = 0
-            for (index, item) in items.enumerated() {
-                importProgress = L10n.Pending.importing("\(index + 1)/\(items.count)")
+            for item in items {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else {
                         continue
@@ -274,53 +285,50 @@ struct ContentView: View {
                     defer { try? FileManager.default.removeItem(at: url) }
 
                     let recognized = try await BillVideoRecognizer.shared.recognizeDetailed(videoURL: url)
-                    importProgress = L10n.Pending.aiCorrecting
-                    let corrected = await AIClassificationService.shared.correct(recognized.bills, lines: recognized.lines)
-                    recognizedCount += corrected.count
-                    pendingBills.add(corrected)
+                    let localItems = recognized.bills
+                    let isVideoType = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+                    let isVideo = isVideoType || SceneRecordMediaKind.videoExtensions.contains(fileExtension.lowercased())
+                    _ = SceneRecognitionRecordStore.shared.record(
+                        mediaData: data,
+                        fileExtension: fileExtension,
+                        mediaKind: isVideo ? .video : .image,
+                        source: .mainImport,
+                        bills: localItems,
+                        lineTexts: recognized.lines
+                    )
+                    recognizedCount += localItems.count
                     prunePendingDuplicates()
                 } catch {
                     toast.show(error.localizedDescription, style: .error)
                 }
             }
 
+            pendingBills.endAnalyzing()
             if recognizedCount == 0 {
                 toast.show(L10n.Pending.parseEmpty, style: .error)
-            } else if pendingBills.hasPending {
-                tab = .ledger
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    showPendingBills = true
-                }
             } else {
-                toast.show(L10n.Pending.noNew)
+                toast.show(L10n.Pending.count(recognizedCount))
             }
         }
     }
 
-    private var pendingBillsButton: some View {
-        Button {
-            prunePendingDuplicates()
-            tab = .ledger
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                showPendingBills = true
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "tray.and.arrow.down.fill")
-                Text(L10n.Pending.count(pendingBills.count))
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(Theme.brandGradient, in: Capsule())
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+    private func openPendingScene() {
+        let sources = sceneRecords.records.filter { $0.processedAt == nil }
+        if sources.count > 1 {
+            pendingSceneSources = sources
+            showPendingSourcePicker = true
+            return
         }
-        .buttonStyle(.plain)
-        .padding(.trailing, 16)
-        .padding(.bottom, 78)
-        .transition(.scale.combined(with: .opacity))
-        .animation(.easeInOut(duration: 0.2), value: pendingBills.count)
+        presentScene(recordID: sources.first?.id)
+    }
+
+    private func presentScene(recordID: UUID?) {
+        pendingSceneRecordID = recordID
+        showSceneFromPending = true
+    }
+
+    private func pendingSourceLabel(_ source: SceneRecognitionRecord) -> String {
+        "\(source.source.title) · \(source.createdAt.formatted(date: .numeric, time: .shortened)) · \(source.bills.count) 笔"
     }
 
     private var preferredScheme: ColorScheme? {

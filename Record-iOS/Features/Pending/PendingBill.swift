@@ -38,7 +38,11 @@ nonisolated struct PendingBill: Codable, Identifiable, Equatable, Sendable {
     }
 
     var fingerprint: String {
-        "\(Int(date.timeIntervalSince1970 / 60))|\(String(format: "%.2f", amount))|\(category)|\(subCategory)"
+        let minute = Int(date.timeIntervalSince1970 / 60)
+        let normalizedRemark = remark
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return "\(minute)|\(String(format: "%.2f", amount))|\(typeRaw)|\(normalizedRemark)"
     }
 }
 

@@ -308,7 +308,7 @@ enum SyncFolderService {
         guard resolveFolder() != nil else { return }
         let last = UserDefaults.standard.double(forKey: lastBackupAtKey)
         guard Date().timeIntervalSince1970 - last > 300 else { return }
-        try? writeBackup(context: context)
+        _ = try? writeBackup(context: context)
     }
 
     private static func prune(in folder: URL) {
@@ -360,6 +360,8 @@ private enum SyncSnapshot {
         var budgets: [BudgetDTO]
         var budgetSettings: BudgetSettingsDTO?
         var payrollSettings: PayrollSettingsDTO?
+        var sceneProfiles: [SceneRecognitionProfile]?
+        var sceneSamples: [String: SceneStoredSample]?
     }
 
     struct RecordDTO: Codable {
@@ -471,7 +473,9 @@ private enum SyncSnapshot {
             payrollSettings: {
                 let value = PayrollPreferences.load()
                 return PayrollSettingsDTO(salaryTaxMonthMode: value.salaryTaxMonthMode.rawValue)
-            }()
+            }(),
+            sceneProfiles: SceneProfileStore.shared.userSnapshot(),
+            sceneSamples: SceneProfileSampleStore.shared.snapshot()
         )
 
         let encoder = JSONEncoder()
@@ -539,6 +543,13 @@ private enum SyncSnapshot {
             PayrollPreferences(
                 salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: payrollSettings.salaryTaxMonthMode) ?? .current
             ).save()
+        }
+
+        if let sceneProfiles = payload.sceneProfiles {
+            SceneProfileStore.shared.replaceUserProfiles(sceneProfiles)
+        }
+        if let sceneSamples = payload.sceneSamples {
+            SceneProfileSampleStore.shared.replace(sceneSamples)
         }
 
         try context.save()

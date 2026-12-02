@@ -5,7 +5,7 @@ import UIKit
 
 extension Notification.Name {
     static let importBillRequested = Notification.Name("com.chuanqianpersonalteam.RecordiOS.importBillRequested")
-    static let pendingReviewRequested = Notification.Name("com.chuanqianpersonalteam.RecordiOS.pendingReviewRequested")
+    static let sceneReviewRequested = Notification.Name("com.chuanqianpersonalteam.RecordiOS.sceneReviewRequested")
 }
 
 @MainActor
@@ -14,7 +14,7 @@ final class AppRouter {
     static let shared = AppRouter()
 
     var importRequest: UUID?
-    var pendingReviewRequest: UUID?
+    var sceneReviewRequest: UUID?
 
     func requestBillImport() {
         importRequest = UUID()
@@ -25,13 +25,13 @@ final class AppRouter {
         importRequest = nil
     }
 
-    func requestPendingReview() {
-        pendingReviewRequest = UUID()
-        NotificationCenter.default.post(name: .pendingReviewRequested, object: nil)
+    func requestSceneReview(recordID: UUID) {
+        sceneReviewRequest = recordID
+        NotificationCenter.default.post(name: .sceneReviewRequested, object: nil)
     }
 
-    func consumePendingReviewRequest() {
-        pendingReviewRequest = nil
+    func consumeSceneReviewRequest() {
+        sceneReviewRequest = nil
     }
 }
 
@@ -89,6 +89,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let shortcut = connectionOptions.shortcutItem {
             AppDelegate.handleShortcut(shortcut)
         }
+        for context in connectionOptions.urlContexts {
+            Self.handleSceneURL(context.url)
+        }
 
         guard let windowScene = scene as? UIWindowScene else {
             PendingImportLog.write("scene not window")
@@ -114,6 +117,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             )
         }
         #endif
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts {
+            Self.handleSceneURL(context.url)
+        }
+    }
+
+    private static func handleSceneURL(_ url: URL) {
+        guard url.scheme == "recordios", url.host == "scene" else { return }
+        let components = url.pathComponents.filter { $0 != "/" }
+        guard let value = components.first, let id = UUID(uuidString: value) else { return }
+        AppRouter.shared.requestSceneReview(recordID: id)
     }
 
     func windowScene(

@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var showFeedback = false
     @State private var showAppearance = false
     @State private var showAI = false
+    @State private var showScene = false
     @State private var didHandleLaunchArgs = false
 
     var body: some View {
@@ -56,14 +57,14 @@ struct SettingsView: View {
 
                         rowDivider
 
-                        Button {
-                            AppRouter.shared.requestBillImport()
+                        NavigationLink {
+                            SceneRecognitionListView()
                         } label: {
                             settingsRow(
                                 icon: "photo.on.rectangle",
                                 color: "8B5CF6",
-                                title: L10n.Settings.importBills,
-                                value: L10n.Settings.importBillsValue
+                                title: L10n.Scene.listTitle,
+                                value: L10n.Scene.listHint
                             )
                         }
                         .buttonStyle(.plain)
@@ -181,6 +182,9 @@ struct SettingsView: View {
             .navigationDestination(isPresented: $showAI) {
                 AIServiceSettingsView()
             }
+            .navigationDestination(isPresented: $showScene) {
+                SceneRecognitionListView()
+            }
             .sheet(isPresented: $showAppearance) {
                 AppearancePickerView(selection: $appearance)
             }
@@ -204,6 +208,7 @@ struct SettingsView: View {
                 if CommandLine.arguments.contains("-openCategories") { showCategories = true }
                 if CommandLine.arguments.contains("-openAppearance") { showAppearance = true }
                 if CommandLine.arguments.contains("-openAI") { showAI = true }
+                if CommandLine.arguments.contains("-openScene") { showScene = true }
             }
             #endif
         }

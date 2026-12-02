@@ -28,8 +28,9 @@ NAMESPACES = {
     "about": "About",
     "toast": "Toast",
     "pending": "Pending",
+    "scene": "Scene",
 }
-ORDER = ["Common", "Tab", "Summary", "Ledger", "Detail", "Editor", "Analysis", "Assets", "Bank", "Settings", "Sync", "Data", "About", "Toast", "Pending"]
+ORDER = ["Common", "Tab", "Summary", "Ledger", "Detail", "Editor", "Analysis", "Assets", "Bank", "Settings", "Sync", "Data", "About", "Toast", "Pending", "Scene"]
 
 LINE = re.compile(r'^\s*"([^"]+)"\s*=\s*"(.*)";\s*$')
 
