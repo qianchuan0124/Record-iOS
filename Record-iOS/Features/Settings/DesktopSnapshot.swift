@@ -95,7 +95,12 @@ enum DesktopSnapshot {
         guard tableExists(db, "record") else { throw SyncError.invalidDesktopBackup }
 
         for item in try context.fetch(FetchDescriptor<RecordItem>()) { context.delete(item) }
-        for item in try context.fetch(FetchDescriptor<CategoryItem>()) { context.delete(item) }
+        let existingCategories = try context.fetch(FetchDescriptor<CategoryItem>())
+        let previousTopLevelNames = existingCategories.filter { $0.parentName == nil }.map(\.name)
+        let previousChildNames = Dictionary(grouping: existingCategories.compactMap { item in
+            item.parentName.map { ($0, item.name) }
+        }, by: \.0).mapValues { $0.map(\.1) }
+        for item in existingCategories { context.delete(item) }
         let existingBanks = try context.fetch(FetchDescriptor<Bank>())
         for item in existingBanks where !item.isSystem { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<DepositRecord>()) { context.delete(item) }
@@ -136,8 +141,16 @@ enum DesktopSnapshot {
         let recordColumns = columns(db, "record")
         let budgetColumn = recordColumns.contains("countInBudget") ? "countInBudget" : "1"
         try rows(db, "SELECT amount, type, date, category, subCategory, remark, \(budgetColumn) FROM record WHERE isDeleted = 0") { stmt in
-            let category = text(stmt, 3)
-            let subCategory = text(stmt, 4)
+            let category = CategoryRepair.importedName(
+                text(stmt, 3),
+                parent: nil,
+                extra: previousTopLevelNames
+            )
+            let subCategory = CategoryRepair.importedName(
+                text(stmt, 4),
+                parent: category,
+                extra: previousChildNames[category] ?? []
+            )
             recordCategories.insert("\(category)\u{1F}\(subCategory)")
             context.insert(RecordItem(
                 date: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 2)) / 1000),
@@ -234,6 +247,9 @@ enum DesktopSnapshot {
 
         try restoreCategories(near: dbURL, recordCategories: recordCategories, context: context)
         try context.save()
+        _ = CategoryRepair.run(context: context)
+        _ = CategoryRepair.repairCorruptedRemarks(context: context)
+        try context.save()
     }
 
     private static func restoreCategories(near dbURL: URL, recordCategories: Set<String>, context: ModelContext) throws {
@@ -243,7 +259,8 @@ enum DesktopSnapshot {
         if let data = try? Data(contentsOf: sidecar), let file = try? JSONDecoder().decode(CategoryFile.self, from: data) {
             let roots = file.defaultTree ?? []
             for (index, root) in roots.enumerated() {
-                let name = root.label ?? root.value ?? ""
+                let rawName = root.label ?? root.value ?? ""
+                let name = CategoryRepair.importedName(rawName, parent: nil)
                 guard !name.isEmpty else { continue }
                 imported = true
                 context.insert(CategoryItem(
@@ -254,7 +271,8 @@ enum DesktopSnapshot {
                     isSystem: true
                 ))
                 for (childIndex, child) in (root.children ?? []).enumerated() {
-                    let childName = child.label ?? child.value ?? ""
+                    let rawChildName = child.label ?? child.value ?? ""
+                    let childName = CategoryRepair.importedName(rawChildName, parent: name)
                     guard !childName.isEmpty else { continue }
                     context.insert(CategoryItem(
                         name: childName,
@@ -355,6 +373,14 @@ enum DesktopSnapshot {
 
     private static func text(_ stmt: OpaquePointer, _ index: Int32) -> String {
         guard let value = sqlite3_column_text(stmt, index) else { return "" }
-        return String(cString: value)
+        let count = Int(sqlite3_column_bytes(stmt, index))
+        let data = Data(bytes: value, count: count)
+        if let string = String(data: data, encoding: .utf8) { return string }
+        // Old desktop backups can contain non-UTF-8 text. Prefer a
+        // lossless fallback over importing U+FFFD replacement characters.
+        if let string = String(data: data, encoding: String.Encoding(rawValue: 0x80000632)) {
+            return string
+        }
+        return ""
     }
 }

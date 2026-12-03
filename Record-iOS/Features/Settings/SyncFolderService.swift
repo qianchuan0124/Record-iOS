@@ -553,6 +553,9 @@ private enum SyncSnapshot {
         }
 
         try context.save()
+        _ = CategoryRepair.run(context: context)
+        _ = CategoryRepair.repairCorruptedRemarks(context: context)
+        try context.save()
     }
 }
 

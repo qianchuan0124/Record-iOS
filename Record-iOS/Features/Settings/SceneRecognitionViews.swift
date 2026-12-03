@@ -3,6 +3,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 import SwiftData
 import SwiftUI
+import UIKit
 
 private struct SceneEditorContext: Identifiable {
     let id = UUID()
@@ -18,9 +19,8 @@ private struct SceneEditorContext: Identifiable {
     let lastAIBills: [PendingBill]
 }
 
-struct SceneRecognitionListView: View {
-    var initialRecordID: UUID? = nil
 
+struct SceneRecognitionListView: View {
     @Environment(ToastCenter.self) private var toast
     @State private var store = SceneProfileStore.shared
     @State private var recordStore = SceneRecognitionRecordStore.shared
@@ -31,57 +31,20 @@ struct SceneRecognitionListView: View {
     @State private var editorContext: SceneEditorContext?
     @State private var syncingRemote = false
     @State private var didAutoSync = false
-    @State private var didOpenInitialRecord = false
     @AppStorage("scene.profile.autoSync") private var autoSync = true
 
     var body: some View {
-        List {
-            Section {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 header
                 remoteBar
             }
-            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 6, trailing: 16))
-            .listRowSeparator(.hidden)
-            .listRowBackground(Color.clear)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
 
-            if !recordStore.records.isEmpty {
-                Section {
-                    ForEach(recordStore.records) { record in
-                        SceneRecordRow(
-                            record: record,
-                            mediaURL: recordStore.mediaURL(for: record)
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            openRecord(record)
-                        }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button(role: .destructive) {
-                                deleteRecord(record)
-                            } label: {
-                                Image(systemName: "trash")
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("最近识别")
-                            .font(AppFont.smallMedium)
-                            .foregroundStyle(Theme.text3)
-                        Spacer()
-                        Text("\(recordStore.records.count) 条")
-                            .font(AppFont.small)
-                            .foregroundStyle(Theme.text3)
-                    }
-                    .textCase(nil)
-                }
-            }
+            recentList
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
         .background(Theme.background.ignoresSafeArea())
         .pushedPageChrome(title: L10n.Scene.listTitle)
         .photosPicker(
@@ -99,16 +62,6 @@ struct SceneRecognitionListView: View {
             guard autoSync, !didAutoSync else { return }
             didAutoSync = true
             syncRemote(silent: true)
-        }
-        .task {
-            guard !didOpenInitialRecord,
-                  let initialRecordID,
-                  let record = recordStore.records.first(where: { $0.id == initialRecordID }) else {
-                return
-            }
-            didOpenInitialRecord = true
-            try? await Task.sleep(for: .milliseconds(350))
-            openRecord(record)
         }
         #if DEBUG
         .task {
@@ -169,6 +122,59 @@ struct SceneRecognitionListView: View {
                     }
             }
         }
+    }
+
+    private var recentList: some View {
+        List {
+            if !recordStore.records.isEmpty {
+                Section {
+                    ForEach(recordStore.records) { record in
+                        SceneRecordRow(
+                            record: record,
+                            mediaURL: recordStore.mediaURL(for: record)
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            openRecord(record)
+                        }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                deleteRecord(record)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("最近识别")
+                            .font(AppFont.smallMedium)
+                            .foregroundStyle(Theme.text3)
+                        Spacer()
+                        Text("\(recordStore.records.count) 条")
+                            .font(AppFont.small)
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .textCase(nil)
+                }
+            }
+
+            Section {
+                Color.clear
+                    .frame(height: 76)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var header: some View {
@@ -238,10 +244,10 @@ struct SceneRecognitionListView: View {
                     syncRemote()
                 } label: {
                     Text(syncingRemote ? L10n.Scene.remoteSyncing : L10n.Scene.remoteSync)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 68, height: 36)
-                        .background(Theme.brandGradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 64, height: 30)
+                        .background(Theme.brandGradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(syncingRemote)
@@ -382,6 +388,96 @@ struct SceneRecognitionListView: View {
     }
 }
 
+struct SceneRecordEditorHost: View {
+    let recordID: UUID
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(ToastCenter.self) private var toast
+    @State private var recordStore = SceneRecognitionRecordStore.shared
+    @State private var profileStore = SceneProfileStore.shared
+    @State private var editorContext: SceneEditorContext?
+    @State private var missing = false
+
+    var body: some View {
+        Group {
+            if let context = editorContext {
+                SceneProfileEditorView(
+                    profile: context.profile,
+                    lines: context.lines,
+                    fallbackDate: context.fallbackDate,
+                    mediaURL: context.mediaURL,
+                    mediaKind: context.mediaKind,
+                    recordID: context.recordID,
+                    initialBills: context.initialBills,
+                    initialIgnored: context.initialIgnored,
+                    lastAIInstruction: context.lastAIInstruction,
+                    lastAIBills: context.lastAIBills
+                ) { saved, bills, ignored in
+                    profileStore.upsert(saved)
+                    SceneProfileSampleStore.shared.save(
+                        profileID: saved.id,
+                        lines: context.lines,
+                        fallbackDate: context.fallbackDate
+                    )
+                    recordStore.update(
+                        recordID: recordID,
+                        bills: bills,
+                        ignored: ignored,
+                        profileName: saved.name,
+                        profile: saved
+                    )
+                    recordStore.markProcessed(recordID: recordID)
+                    toast.show(L10n.Scene.saved)
+                    dismiss()
+                }
+            } else if missing {
+                VStack(spacing: 14) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(Theme.text3)
+                    Text("识别记录不存在或已被清理")
+                        .font(AppFont.important)
+                        .foregroundStyle(Theme.text)
+                    Button(L10n.Common.close) {
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.background)
+            }
+        }
+        .task {
+            loadRecord()
+        }
+    }
+
+    private func loadRecord() {
+        guard editorContext == nil else { return }
+        guard let record = recordStore.records.first(where: { $0.id == recordID }) else {
+            missing = true
+            return
+        }
+        editorContext = SceneEditorContext(
+            profile: record.profile ?? .manual(),
+            lines: (record.storedLines ?? []).map(\.ocrLine),
+            fallbackDate: record.createdAt,
+            mediaURL: recordStore.mediaURL(for: record),
+            mediaKind: record.mediaKind,
+            recordID: record.id,
+            initialBills: record.bills,
+            initialIgnored: record.ignored ?? [],
+            lastAIInstruction: record.lastAIInstruction ?? "",
+            lastAIBills: record.lastAIBills ?? []
+        )
+    }
+}
+
 struct SceneProfileEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ToastCenter.self) private var toast
@@ -427,6 +523,11 @@ struct SceneProfileEditorView: View {
     @State private var showAIResults = false
     @State private var showIgnoredLines = false
     @State private var selectedDuplicateBill: PendingBill?
+    @State private var billPickerRequest: SceneBillPickerRequest?
+    @State private var datePickerBill: PendingBill?
+    @State private var pendingPersistTask: Task<Void, Never>?
+    @State private var showDeleteConfirmation = false
+    @State private var keyboardHeight: CGFloat = 0
 
     init(
         profile: SceneRecognitionProfile,
@@ -466,8 +567,17 @@ struct SceneProfileEditorView: View {
                     SceneMediaPreview(
                         url: mediaURL,
                         kind: mediaKind,
-                        height: 230
+                        height: 230,
+                        showsBorder: false
                     )
+                    .padding(6)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .stroke(Theme.text3.opacity(0.16), lineWidth: 1)
+                    }
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+                    .shadow(color: .black.opacity(0.11), radius: 18, y: 10)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .listRowBackground(Color.clear)
                 }
@@ -540,14 +650,14 @@ struct SceneProfileEditorView: View {
                             Button {
                                 result = SceneParseResult(
                                     bills: aiBills,
-                                    ignored: result?.ignored ?? []
+                                    ignored: aiIgnored
                                 )
                                 if let recordID {
                                     let current = normalizedProfile()
                                     SceneRecognitionRecordStore.shared.update(
                                         recordID: recordID,
                                         bills: aiBills,
-                                        ignored: result?.ignored ?? [],
+                                        ignored: aiIgnored,
                                         profileName: current.name,
                                         profile: current
                                     )
@@ -659,11 +769,21 @@ struct SceneProfileEditorView: View {
                         }
                     }
                 }
+
+                if keyboardHeight > 0 {
+                    Section {
+                        Color.clear
+                            .frame(height: keyboardHeight)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                }
             }
             .listStyle(.insetGrouped)
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .background(KeyboardScrollHelper())
             .onAppear {
                 mainDuplicateKeys = Set(mainRecords.map {
                     duplicateKey(date: $0.date, type: $0.type, amount: $0.amount)
@@ -677,12 +797,34 @@ struct SceneProfileEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.Common.cancel) { dismiss() }
                 }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(L10n.Common.done) {
-                        KeyboardDismissal.dismiss()
+                ToolbarItem(placement: .topBarTrailing) {
+                    if recordID != nil {
+                        Button(role: .destructive) {
+                            showDeleteConfirmation = true
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .tint(Theme.expense)
+                        .accessibilityLabel("删除识别记录")
                     }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                if let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+                    let keyboardFrameHeight = max(0, UIScreen.main.bounds.height - frame.minY)
+                    keyboardHeight = keyboardFrameHeight + KeyboardDismissal.doneBarHeight
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardHeight = 0
+            }
+            .alert(L10n.Common.deleteConfirm, isPresented: $showDeleteConfirmation) {
+                Button(L10n.Common.delete, role: .destructive) {
+                    deleteRecord()
+                }
+                Button(L10n.Common.cancel, role: .cancel) {}
+            } message: {
+                Text(L10n.Common.deleteMessage)
             }
             .overlay {
                 if isGenerating {
@@ -707,14 +849,31 @@ struct SceneProfileEditorView: View {
                     restoreIgnoredLine(item)
                 }
             }
+            .sheet(item: $billPickerRequest) { request in
+                SceneBillPickerSheet(bill: request.bill, mode: request.mode) { type, category, subcategory in
+                    updateResultBill(
+                        request.bill,
+                        type: type,
+                        category: category,
+                        subcategory: subcategory
+                    )
+                }
+            }
+            .sheet(item: $datePickerBill) { bill in
+                SceneDateTimePickerSheet(date: bill.date) { date in
+                    updateResultBill(bill, date: date)
+                }
+            }
             .fullScreenCover(isPresented: $showAIComparison) {
                 SceneAIComparisonView(
                     imageURL: mediaURL,
                     mediaKind: mediaKind,
                     bills: $aiBills,
+                    ignored: $aiIgnored,
                     mainRecords: mainRecords,
                     title: mediaKind == .video ? "视频与 AI 结果对比" : "图片与 AI 结果对比",
-                    countText: "\(displayAIBills.count) 笔 AI 结果"
+                    countText: "\(displayAIBills.count) 笔 AI 结果",
+                    onDraftChanged: {}
                 )
             }
             .fullScreenCover(isPresented: $showResultComparison) {
@@ -729,9 +888,17 @@ struct SceneProfileEditorView: View {
                             persistDraft()
                         }
                     ),
+                    ignored: Binding(
+                        get: { result?.ignored ?? [] },
+                        set: { newIgnored in
+                            guard let current = result else { return }
+                            result = SceneParseResult(bills: current.bills, ignored: newIgnored)
+                        }
+                    ),
                     mainRecords: mainRecords,
                     title: mediaKind == .video ? "视频与识别结果对比" : "图片与识别结果对比",
-                    countText: "\(displayResultBills.count) 笔识别结果"
+                    countText: "\(displayResultBills.count) 笔识别结果",
+                    onDraftChanged: { persistDraft() }
                 )
             }
             .overlay {
@@ -758,6 +925,7 @@ struct SceneProfileEditorView: View {
                 }
             }
         }
+        .keyboardDoneAccessory()
     }
 
     @ViewBuilder
@@ -901,9 +1069,19 @@ struct SceneProfileEditorView: View {
     private func billRow(_ bill: PendingBill, editable: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Text(bill.remark)
+                if editable {
+                    TextField("未备注", text: Binding(
+                        get: { bill.remark },
+                        set: { updateResultBill(bill, remark: $0) }
+                    ))
                     .font(AppFont.important)
+                    .textFieldStyle(.plain)
                     .lineLimit(1)
+                } else {
+                    Text(bill.remark.isEmpty ? "未备注" : bill.remark)
+                        .font(AppFont.important)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 6)
                 if editable {
                     TextField("0", value: Binding(
@@ -924,15 +1102,16 @@ struct SceneProfileEditorView: View {
 
             HStack(spacing: 5) {
                 if editable {
-                    DatePicker("", selection: Binding(
-                        get: { bill.date },
-                        set: { updateResultBill(bill, date: $0) }
-                    ), displayedComponents: [.date, .hourAndMinute])
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    Button {
+                        datePickerBill = bill
+                    } label: {
+                        Text(SceneDateTimeText.string(bill.date))
+                            .font(AppFont.small)
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .buttonStyle(.plain)
                 } else {
-                    Text(bill.date.formatted(date: .numeric, time: .shortened))
+                    Text(SceneDateTimeText.string(bill.date))
                         .font(AppFont.small)
                         .foregroundStyle(Theme.text3)
                 }
@@ -963,17 +1142,8 @@ struct SceneProfileEditorView: View {
     @ViewBuilder
     private func billTypeControl(_ bill: PendingBill, editable: Bool) -> some View {
         if editable {
-            Menu {
-                Button {
-                    updateResultBill(bill, type: .expense)
-                } label: {
-                    Label(RecordType.expense.title, systemImage: "arrow.up.right")
-                }
-                Button {
-                    updateResultBill(bill, type: .income)
-                } label: {
-                    Label(RecordType.income.title, systemImage: "arrow.down.left")
-                }
+            Button {
+                billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .type)
             } label: {
                 billChip(
                     bill.type.title,
@@ -994,12 +1164,8 @@ struct SceneProfileEditorView: View {
     @ViewBuilder
     private func billCategoryControl(_ bill: PendingBill, editable: Bool) -> some View {
         if editable, !parentCategories.isEmpty {
-            Menu {
-                ForEach(parentCategories) { category in
-                    Button(category.name) {
-                        updateResultBill(bill, category: category.name)
-                    }
-                }
+            Button {
+                billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .category)
             } label: {
                 billChip(bill.category, icon: "line.3.horizontal.decrease")
             }
@@ -1011,14 +1177,9 @@ struct SceneProfileEditorView: View {
 
     @ViewBuilder
     private func billSubcategoryControl(_ bill: PendingBill, editable: Bool) -> some View {
-        let subs = subcategories(for: bill.category)
-        if editable, !subs.isEmpty {
-            Menu {
-                ForEach(subs) { category in
-                    Button(category.name) {
-                        updateResultBill(bill, subcategory: category.name)
-                    }
-                }
+        if editable {
+            Button {
+                billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .category)
             } label: {
                 billChip(bill.subCategory, icon: "tag")
             }
@@ -1074,6 +1235,7 @@ struct SceneProfileEditorView: View {
         _ bill: PendingBill,
         date: Date? = nil,
         amount: Double? = nil,
+        remark: String? = nil,
         type: RecordType? = nil,
         category: String? = nil,
         subcategory: String? = nil
@@ -1082,6 +1244,7 @@ struct SceneProfileEditorView: View {
         var updated = bill
         if let date { updated.date = date }
         if let amount { updated.amount = amount }
+        if let remark { updated.remark = remark }
         if let type { updated.typeRaw = type.rawValue }
         if let category {
             updated.category = category
@@ -1235,6 +1398,17 @@ struct SceneProfileEditorView: View {
         commitSave(updated)
     }
 
+    private func deleteRecord() {
+        guard let recordID,
+              let record = SceneRecognitionRecordStore.shared.records.first(where: { $0.id == recordID }) else {
+            dismiss()
+            return
+        }
+        SceneRecognitionRecordStore.shared.delete(record)
+        toast.show("已删除识别记录")
+        dismiss()
+    }
+
     private func commitSave(_ updated: SceneRecognitionProfile) {
         let bills = resultBills
         for bill in bills {
@@ -1349,13 +1523,22 @@ struct SceneProfileEditorView: View {
 
     private func persistDraft() {
         guard let recordID, let result else { return }
-        SceneRecognitionRecordStore.shared.update(
-            recordID: recordID,
-            bills: result.bills,
-            ignored: result.ignored,
-            profileName: profile.name,
-            profile: profile
-        )
+        let bills = result.bills
+        let ignored = result.ignored
+        let profileName = profile.name
+        let profile = profile
+        pendingPersistTask?.cancel()
+        pendingPersistTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            SceneRecognitionRecordStore.shared.update(
+                recordID: recordID,
+                bills: bills,
+                ignored: ignored,
+                profileName: profileName,
+                profile: profile
+            )
+        }
     }
 
     private func normalizedProfile() -> SceneRecognitionProfile {
@@ -1414,7 +1597,9 @@ private struct SceneIgnoredLinesSheet: View {
                                         lines.removeAll { $0.id == item.id }
                                     }
                                 } label: {
-                                    Label(L10n.Scene.restore, systemImage: "arrow.uturn.backward")
+                                    Image(systemName: "arrow.uturn.backward")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 }
                                 .tint(Theme.brand)
                             }
@@ -1438,38 +1623,33 @@ private struct SceneAIComparisonView: View {
     let imageURL: URL?
     let mediaKind: SceneRecordMediaKind
     @Binding var bills: [PendingBill]
+    @Binding var ignored: [SceneIgnoredLine]
     let mainRecords: [RecordItem]
     let title: String
     let countText: String
+    let onDraftChanged: () -> Void
 
     @State private var image: UIImage?
     @State private var imageError = false
     @State private var selectedDuplicateBill: PendingBill?
+    @State private var billPickerRequest: SceneBillPickerRequest?
+    @State private var datePickerBill: PendingBill?
+    @State private var showIgnoredLines = false
 
     private var isVideo: Bool {
         SceneRecordMediaKind.resolved(mediaKind, url: imageURL) == .video
     }
 
     var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                Group {
-                    if isVideo, let imageURL {
-                        SceneVideoPlayer(url: imageURL)
-                    } else {
-                        imagePane(width: geo.size.width)
-                    }
+        NavigationStack {
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    mediaPane(width: geo.size.width)
+                        .frame(height: geo.size.height * 0.5)
+                    Divider()
+                    resultPane
                 }
-                .frame(height: geo.size.height * 0.5)
-                .background(Color.black)
-
-                Divider()
-
-                resultPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.background)
             }
-        }
         .background(Theme.background.ignoresSafeArea())
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
@@ -1482,20 +1662,19 @@ private struct SceneAIComparisonView: View {
                         .foregroundStyle(Theme.text3)
                 }
                 Spacer()
-                Button {
+                Button(L10n.Common.close) {
                     dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.text2)
-                        .frame(width: 30, height: 30)
-                        .background(Theme.subtle, in: Circle())
                 }
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.brand)
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Theme.background)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Theme.background)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        .keyboardDoneAccessory()
         }
         .task {
             guard !isVideo, let imageURL else { return }
@@ -1516,6 +1695,40 @@ private struct SceneAIComparisonView: View {
                     onClose: { self.selectedDuplicateBill = nil }
                 )
             }
+        }
+        .sheet(item: $billPickerRequest) { request in
+            SceneBillPickerSheet(bill: request.bill, mode: request.mode) { type, category, subcategory in
+                updateBill(request.bill) { bill in
+                    if let type { bill.typeRaw = type.rawValue }
+                    if let category { bill.category = category }
+                    if let subcategory { bill.subCategory = subcategory }
+                }
+            }
+        }
+        .sheet(item: $datePickerBill) { bill in
+            SceneDateTimePickerSheet(date: bill.date) { date in
+                updateBill(bill) { $0.date = date }
+            }
+        }
+        .sheet(isPresented: $showIgnoredLines) {
+            SceneIgnoredLinesSheet(lines: ignored) { item in
+                restoreComparisonIgnored(item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mediaPane(width: CGFloat) -> some View {
+        Group {
+            if isVideo, let imageURL {
+                SceneVideoPlayer(url: imageURL)
+            } else {
+                imagePane(width: width)
+            }
+        }
+        .background(Color.black)
+        .onTapGesture {
+            KeyboardDismissal.dismiss()
         }
     }
 
@@ -1550,28 +1763,69 @@ private struct SceneAIComparisonView: View {
     }
 
     private var resultPane: some View {
-        ScrollView(.vertical) {
-            LazyVStack(spacing: 0) {
-                ForEach(bills.sorted { $0.date > $1.date }) { bill in
-                    comparisonRow(bill)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                    Divider()
+        let sortedBills = bills.sorted { $0.date > $1.date }
+        let duplicateKeys = mainDuplicateKeys
+        return List {
+            Section {
+                ForEach(sortedBills) { bill in
+                    comparisonRow(bill, duplicateKeys: duplicateKeys)
+                        .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
+                        .listRowBackground(Theme.background)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                deleteComparisonBill(bill)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                        }
                 }
             }
-            .padding(.top, 4)
+
+            if !ignored.isEmpty {
+                Section {
+                    Button {
+                        showIgnoredLines = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal.decrease.circle")
+                            Text(L10n.Scene.ignored)
+                            Text("\(ignored.count)")
+                                .foregroundStyle(Theme.text3)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.text3)
+                        }
+                        .font(AppFont.secondary)
+                        .foregroundStyle(Theme.text2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
+                    .listRowBackground(Theme.background)
+                }
+            }
         }
-        .scrollIndicators(.visible)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .scrollDismissesKeyboard(.interactively)
     }
 
-    private func comparisonRow(_ bill: PendingBill) -> some View {
+    private func comparisonRow(_ bill: PendingBill, duplicateKeys: Set<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(bill.remark.isEmpty ? "未备注" : bill.remark)
-                    .font(AppFont.important)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2)
+            HStack(spacing: 10) {
+                TextField("未备注", text: Binding(
+                    get: { bill.remark },
+                    set: { newRemark in updateBill(bill) { $0.remark = newRemark } }
+                ))
+                .font(AppFont.important)
+                .foregroundStyle(Theme.text)
+                .textFieldStyle(.plain)
+                .lineLimit(1)
+
                 Spacer(minLength: 6)
+
                 TextField("0", value: Binding(
                     get: { bill.amount },
                     set: { newAmount in updateBill(bill) { $0.amount = newAmount } }
@@ -1584,23 +1838,17 @@ private struct SceneAIComparisonView: View {
                 .frame(width: 90)
             }
 
-            HStack(spacing: 6) {
-                DatePicker("", selection: Binding(
-                    get: { bill.date },
-                    set: { newDate in updateBill(bill) { $0.date = newDate } }
-                ), displayedComponents: [.date, .hourAndMinute])
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+            HStack(spacing: 5) {
+                Button {
+                    datePickerBill = bill
+                } label: {
+                    Text(SceneDateTimeText.string(bill.date))
+                        .font(AppFont.small)
+                        .foregroundStyle(Theme.text3)
+                }
+                .buttonStyle(.plain)
 
-                Text(bill.type.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(bill.type == .income ? Theme.income : Theme.expense)
-                Text("\(bill.category) / \(bill.subCategory)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.text3)
-
-                if isDuplicate(bill) {
+                if duplicateKeys.contains(duplicateKey(date: bill.date, type: bill.type, amount: bill.amount)) {
                     Button {
                         selectedDuplicateBill = bill
                     } label: {
@@ -1613,17 +1861,77 @@ private struct SceneAIComparisonView: View {
                     .accessibilityLabel(L10n.Scene.mainLedgerTitle)
                 }
             }
+
+            HStack(spacing: 6) {
+                Button {
+                    billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .type)
+                } label: {
+                    comparisonChip(
+                        bill.type.title,
+                        icon: bill.type == .income ? "arrow.down.left" : "arrow.up.right",
+                        tint: bill.type == .income ? Theme.income : Theme.expense
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .category)
+                } label: {
+                    comparisonChip(bill.category, icon: "line.3.horizontal.decrease")
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    billPickerRequest = SceneBillPickerRequest(bill: bill, mode: .category)
+                } label: {
+                    comparisonChip(bill.subCategory, icon: "tag")
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    private func deleteComparisonBill(_ bill: PendingBill) {
+        guard let index = bills.firstIndex(where: { $0.id == bill.id }) else { return }
+        let removed = bills.remove(at: index)
+        let text = "\(removed.remark)  \(String(format: "%.2f", removed.amount))"
+        ignored.append(SceneIgnoredLine(
+            text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+            reason: L10n.Scene.manualDelete,
+            bill: removed
+        ))
+        onDraftChanged()
+    }
+
+    private func restoreComparisonIgnored(_ item: SceneIgnoredLine) {
+        guard let bill = item.bill else { return }
+        if !bills.contains(where: { $0.id == bill.id }) {
+            bills.append(bill)
+        }
+        ignored.removeAll { $0.id == item.id }
+        onDraftChanged()
+    }
+
+    private func comparisonChip(_ text: String, icon: String? = nil, tint: Color = Theme.text3) -> some View {
+        HStack(spacing: 3) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            Text(text)
+                .lineLimit(1)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(tint)
+        .padding(.horizontal, 7)
+        .frame(height: 24)
+        .background(Theme.subtle, in: Capsule())
     }
 
     private var mainDuplicateKeys: Set<String> {
         Set(mainRecords.map {
             duplicateKey(date: $0.date, type: $0.type, amount: $0.amount)
         })
-    }
-
-    private func isDuplicate(_ bill: PendingBill) -> Bool {
-        mainDuplicateKeys.contains(duplicateKey(date: bill.date, type: bill.type, amount: bill.amount))
     }
 
     private func duplicateKey(date: Date, type: RecordType, amount: Double) -> String {
@@ -1645,6 +1953,186 @@ private struct SceneAIComparisonView: View {
     }()
 }
 
+private enum SceneBillPickerMode {
+    case type
+    case category
+}
+
+private struct SceneBillPickerRequest: Identifiable {
+    let id = UUID()
+    let bill: PendingBill
+    let mode: SceneBillPickerMode
+}
+
+private enum SceneDateTimeText {
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    static func string(_ date: Date) -> String {
+        "\(DateText.shortFormatter.string(from: date)) \(timeFormatter.string(from: date))"
+    }
+}
+
+private struct SceneBillPickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \CategoryItem.order) private var categories: [CategoryItem]
+
+    let bill: PendingBill
+    let mode: SceneBillPickerMode
+    let onSelect: (RecordType?, String?, String?) -> Void
+
+    @State private var selectedType: RecordType
+    @State private var selectedTop: String
+    @State private var selectedSub: String
+
+    init(
+        bill: PendingBill,
+        mode: SceneBillPickerMode,
+        onSelect: @escaping (RecordType?, String?, String?) -> Void
+    ) {
+        self.bill = bill
+        self.mode = mode
+        self.onSelect = onSelect
+        _selectedType = State(initialValue: bill.type)
+        _selectedTop = State(initialValue: bill.category)
+        _selectedSub = State(initialValue: bill.subCategory)
+    }
+
+    private var topLevel: [CategoryItem] {
+        categories.filter { $0.parentName == nil && !$0.isArchived }
+    }
+
+    private var children: [CategoryItem] {
+        categories.filter { $0.parentName == selectedTop && !$0.isArchived }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if mode == .type {
+                    Picker("", selection: $selectedType) {
+                        ForEach(RecordType.allCases) { type in
+                            Text(type.title).tag(type)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                } else {
+                    HStack(spacing: 0) {
+                        Picker("", selection: $selectedTop) {
+                            ForEach(topLevel) { item in
+                                Text(item.name).tag(item.name)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+
+                        Picker("", selection: $selectedSub) {
+                            ForEach(children) { item in
+                                Text(item.name).tag(item.name)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(height: 260)
+                }
+                Spacer(minLength: 0)
+            }
+            .background(Theme.background)
+            .navigationTitle(mode == .type ? "选择类型" : "选择分类")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.Common.close) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Common.done) {
+                        switch mode {
+                        case .type:
+                            onSelect(selectedType, nil, nil)
+                        case .category:
+                            onSelect(nil, selectedTop, selectedSub)
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                if mode == .category {
+                    if !topLevel.contains(where: { $0.name == selectedTop }),
+                       let first = topLevel.first {
+                        selectedTop = first.name
+                    }
+                    if !children.contains(where: { $0.name == selectedSub }),
+                       let first = children.first {
+                        selectedSub = first.name
+                    }
+                }
+            }
+            .onChange(of: selectedTop) { _, _ in
+                if !children.contains(where: { $0.name == selectedSub }),
+                   let first = children.first {
+                    selectedSub = first.name
+                }
+            }
+        }
+        .tint(Theme.brand)
+        .presentationDetents([.height(mode == .type ? 310 : 360)])
+    }
+}
+
+private struct SceneDateTimePickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Date
+    let onSave: (Date) -> Void
+
+    init(date: Date, onSave: @escaping (Date) -> Void) {
+        _draft = State(initialValue: date)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            DatePicker(
+                "",
+                selection: $draft,
+                displayedComponents: [.date, .hourAndMinute]
+            )
+            .datePickerStyle(.wheel)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .background(Theme.background)
+            .navigationTitle("选择时间")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.Common.close) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Common.done) {
+                        onSave(draft)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .tint(Theme.brand)
+        .presentationDetents([.height(360)])
+    }
+}
+
 private struct MainLedgerDayOverlay: View {
     let bill: PendingBill
     let day: Date
@@ -1656,24 +2144,35 @@ private struct MainLedgerDayOverlay: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color.black.opacity(0.34)
+                Color.black.opacity(0.45)
                     .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onClose()
+                    }
 
                 VStack(spacing: 0) {
                     header
                     Divider()
 
+                    recognizedBillCard
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+
+                    Divider()
+
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            recognizedBillCard
-                            mainLedgerSection
-                        }
-                        .padding(16)
+                        mainLedgerSection
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
+                            .padding(.bottom, 16)
                     }
                     .scrollIndicators(.hidden)
 
-                    Divider()
-                    actions
+                    if onAdd != nil || onDelete != nil {
+                        Divider()
+                        actions
+                    }
                 }
                 .frame(width: min(geo.size.width - 32, 460), height: min(geo.size.height * 0.74, 640))
                 .background(Theme.surface)
@@ -1695,13 +2194,11 @@ private struct MainLedgerDayOverlay: View {
                     .foregroundStyle(Theme.text3)
             }
             Spacer(minLength: 8)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Theme.text2)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.subtle, in: Circle())
+            Button(L10n.Common.close) {
+                onClose()
             }
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Theme.brand)
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)

@@ -21,7 +21,7 @@ final class ToastCenter {
     var current: Toast?
     private var dismissTask: Task<Void, Never>?
 
-    func show(_ message: String, style: Toast.Style = .success) {
+    func show(_ message: String, style: Toast.Style = .success, duration: TimeInterval = 2) {
         dismissTask?.cancel()
         let item = Toast(message: message, style: style)
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
@@ -31,7 +31,7 @@ final class ToastCenter {
         UINotificationFeedbackGenerator().notificationOccurred(style == .error ? .error : .success)
         #endif
         dismissTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(duration))
             guard current?.id == item.id else { return }
             withAnimation(.easeInOut(duration: 0.2)) {
                 current = nil

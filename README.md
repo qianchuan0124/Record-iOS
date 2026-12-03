@@ -20,7 +20,7 @@
 - **搜索历史**：搜索页记录最近 10 条关键词，点历史直接重搜；记录只保存在本机。
 - **本地优先同步**：手动/自动备份 JSON 快照到文件夹，也支持恢复桌面版 `.db` 快照；恢复前不会静默覆盖当前数据。
 - **Excel 全量互通**：导出 8 个工作表；导入前预览各表条数，再选择合并导入或清空 Excel 中存在的表后覆盖导入。
-- **录屏账单识别**：通过快捷指令把支付账单录屏交给 App，本地抽帧 OCR 出时间、金额、分类和备注，先暂存待确认，确认后才写入正式账单。
+- **照片/录屏账单识别**：通过快捷指令或主账单入口把账单图片/录屏交给 App，识别后保存为识别记录，核对确认后才写入正式账单。
 - **App Icon**：使用 01A「账页紫光 · 金币印章」，源文件在 `prototype/icons/01-ledger-glow.svg`。
 
 ## 📸 功能展示
@@ -116,21 +116,30 @@ xcodebuild \
 ```text
 <用户选择的目录>/记账清单/
 ├── record-backup-20261126_143000.json
+├── record-pending-bills.json
+├── record-merchant-categories.json
+├── record-scene-profiles.json
+├── record-scene-profile-samples.json
+├── record-scene-records.json
 ├── record_20261126_143000.db
 ├── latest.json
 └── *.categories.json
 ```
 
-- `record-backup-*.json`：移动端 JSON 版本快照，包含账单、预算、工资、年终奖、存款、分类和手动银行。
-- `record-pending-bills.json`：待确认账单实时同步文件，不是版本快照。
-- `record-merchant-categories.json`：自动学习商户分类映射实时同步文件，不是版本快照。
-- 版本恢复不会覆盖上述两个实时文件；详见协议第 11、12 节。
+- `record-backup-*.json`：移动端 JSON 版本快照，包含账单、预算、工资、年终奖、存款、分类、手动银行、预算/工资配置、用户场景策略和场景样本。
+- `record-pending-bills.json`：待确认账单同步文件，不是版本快照；当前新流程不再新增 pending 条目，仅兼容旧数据，可能为空。
+- `record-merchant-categories.json`：商户分类学习规则同步文件，不是版本快照。
+- `record-scene-profiles.json`：用户自建场景策略同步文件，不是版本快照；公共远端策略不上传。
+- `record-scene-profile-samples.json`：场景识别样本同步文件，不是版本快照。
+- `record-scene-records.json`：未处理场景识别记录元数据同步文件，不是版本快照；只同步未处理记录，不传图片/录屏媒体，已处理记录只留本机。
+- 固定名字同步文件是“变更即写、冷启动/回前台读取合并”，不是实时文件监听；版本恢复不会覆盖它们。场景识别记录按 `id` 整条 LWW 合并，删除用 tombstone（90 天），本地只留 10 条，超限会同步删除；媒体不传。
+- 场景识别媒体 `scene-recognition-media/` 只在本机，不进入同步目录。
 - `record_*.db`：桌面版 SQLite 快照，恢复时保留本机内置银行，导入桌面端自定义银行。
 - `latest.json`：桌面端版本提示，移动端不读取。
-- 不使用 CloudKit / OneDrive SDK；依赖系统文件同步，不做条目级冲突合并。
+- 不使用 CloudKit / OneDrive SDK；依赖系统文件同步。版本快照不做条目级冲突合并，固定名字同步文件按 `updatedAt` / tombstone 合并，但没有实时文件监听。
 - 恢复前建议先手动备份；恢复本身不会自动生成恢复前快照。
 
-协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)。
+协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)；v2 可合并同步（稳定 ID、墓碑、字段级冲突）见协议第 16 节，待实现。
 
 ### Excel 导入导出
 
@@ -146,17 +155,17 @@ xcodebuild \
 - 选择「保留历史数据」会记录当前税率表版本，避免每次启动重复提示。
 - 选择「重算」只更新税额和税率，不改动基本工资、加班费、奖金和五险一金。
 
-### 录屏账单识别
+### 照片/录屏账单识别
 
-1. 快捷指令中新建快捷指令，接收分享面板的视频。
-2. 添加「导入账单录屏」动作，把快捷指令输入连接到「录屏」参数。
-3. 在相册分享录屏时运行该快捷指令，App 会本地抽帧 OCR 并生成待确认账单。
-4. 识别成功后切回账单页并打开大悬浮窗，可修改、删除、清空，最后批量确认入账；取消会保留修改。
+1. 快捷指令中新建快捷指令，接收分享面板的图片或视频。
+2. 添加「导入账单照片或录屏」动作，把输入连接到「账单照片或录屏」参数。
+3. 在相册分享图片/录屏时运行该快捷指令，App 会识别账单并保存为场景识别记录。
+4. 识别完成后点击「进入 App 查看」，会直接打开对应记录详情；核对确认后才写入正式账单。
 5. 动作同时输出 JSON（`count` + `items`），可在快捷指令下一步用「获取字典」解析。
 
-待确认数据写入 `pending-bills.json`，并同步到用户选择的同步目录 `record-pending-bills.json`；录屏视频只用于本次识别，不保存、不参与云同步。
+旧版待确认数据仍写入 `pending-bills.json` 并同步为 `record-pending-bills.json`；当前主流程写入场景识别记录，图片/录屏媒体保存在本机，不参与云同步。
 
-修改分类或子分类时，会自动学习商户到分类的映射，保存到本机 `merchant-categories.json` 并实时同步为 `record-merchant-categories.json`；后续识别优先使用学习结果。
+商户分类学习规则保存在本机 `merchant-categories.json` 并同步为 `record-merchant-categories.json`。当前新场景详情页暂未写入新的学习规则，历史规则仍会在识别时应用。
 
 ## 🗂 数据存储
 
@@ -170,8 +179,11 @@ Library/Application Support/Record.store
 - 工资算税配置：`UserDefaults` key `record.payroll.preferences.v1`。
 - 预算配置：`UserDefaults` key `record.budget.preferences.v1`。
 - 搜索历史：`UserDefaults` key `record.search.history.v1`。
-- 录屏待确认数据：`Application Support/pending-bills.json`；同步目录同名文件为 `record-pending-bills.json`。
+- 旧版待确认数据：`Application Support/pending-bills.json`；同步目录同名文件为 `record-pending-bills.json`。
 - 商户分类学习映射：`Application Support/merchant-categories.json`；同步目录同名文件为 `record-merchant-categories.json`。
+- 用户场景策略：`Application Support/scene-profiles.json`；同步目录同名文件为 `record-scene-profiles.json`。
+- 场景识别样本：`Application Support/scene-profile-samples.json`；同步目录同名文件为 `record-scene-profile-samples.json`。
+- 场景识别记录：`Application Support/scene-recognition-records.json`；未处理记录同步为 `record-scene-records.json`，已处理记录仅本机。媒体仍只在本机 `scene-recognition-media/`。
 - 内置银行：SwiftData `Bank` 表，`isSystem == true`；首次安装/升级时本地补齐，不写入云快照。
 - 手动银行：`isSystem == false`，写入 JSON 快照的 `customBanks`。
 
@@ -186,7 +198,7 @@ Record-iOS/
 │   │   ├── Ledger/             # 账单、详情、记一笔、搜索、筛选
 │   │   ├── Analysis/           # 概览、年度、时间线、分类下钻
 │   │   ├── Assets/             # 预算、工资、存款、银行管理
-│   │   ├── Pending/            # 录屏 OCR、待确认账单、快捷指令入口
+│   │   ├── Pending/            # 场景识别、快捷指令、兼容 pending 数据
 │   │   └── Settings/           # 同步、Excel 导入导出、桌面快照
 │   ├── Models/                 # SwiftData 模型、种子数据、个税计算
 │   ├── Design/                 # 主题、通用组件、日期选择、Toast

@@ -1,8 +1,10 @@
-# 移动端备份同步协议 v1.4
+# 移动端备份同步协议（当前 v1.8 / 目标 v2.0）
 
-> 对应实现：`Record-iOS/Features/Settings/SyncFolderService.swift`
-> 适用版本：iOS App 当前 JSON 快照格式
-> 最后更新：2026-12-01
+> 当前代码实现：v1.8，见第 1–15 节。
+> v2.0 可合并同步协议：见第 16 节，**待实现**。
+> 对应实现：`Record-iOS/Features/Settings/SyncFolderService.swift`、`PendingBillStore.swift`、`CategoryLearningStore.swift`、`SceneRecognitionModels.swift`、`SceneProfileSampleStore.swift`
+> 适用版本：iOS App 当前 JSON 快照格式 + 固定名字同步文件
+> 最后更新：2026-12-03
 
 ## 1. 传输方式
 
@@ -13,6 +15,7 @@ iOS 端不经过业务后端，也不调用任何远端记账服务。
 3. 每次备份在该文件夹写入一个 JSON 快照文件。
 4. 如果该文件夹位于 iCloud Drive，文件由 Apple iCloud 在登录同一 Apple ID 的设备之间同步；如果用户选择“我的 iPhone”或其他文件提供商，则不会跨设备同步。
 5. App 不上传数据库文件，不建立 HTTP/WebSocket 连接。
+6. 当前未配置 `CloudKitContainerIdentifier`，主 SwiftData 不走 CloudKit 自动同步。
 
 因此“云端备份”准确含义是：**用户选择的文件目录 + iCloud Drive 的系统同步**，不是自建云服务。
 
@@ -22,12 +25,18 @@ iOS 端不经过业务后端，也不调用任何远端记账服务。
 record-backup-yyyyMMdd-HHmmss.json
 record-pending-bills.json
 record-merchant-categories.json
+record-scene-profiles.json
+record-scene-profile-samples.json
+record-scene-records.json
 ```
 
 - `record-backup-*.json`：版本快照，参与列表展示和恢复，最多保留最近 5 份。
-- `record-pending-bills.json`：待确认账单实时同步文件，固定文件名，不参与版本裁剪。
-- `record-merchant-categories.json`：自动学习商户分类映射实时同步文件，固定文件名，不参与版本裁剪。
-- 两个实时同步文件都不是版本快照，不进入 `record-backup-*` 的恢复流程。
+- `record-pending-bills.json`：待确认账单同步文件，固定文件名，不参与版本裁剪。
+- `record-merchant-categories.json`：自动学习商户分类映射同步文件，固定文件名，不参与版本裁剪。
+- `record-scene-profiles.json`：用户自建场景识别策略同步文件，固定文件名，不参与版本裁剪。
+- `record-scene-profile-samples.json`：场景识别样本同步文件，固定文件名，不参与版本裁剪。
+- `record-scene-records.json`：未处理场景识别记录**元数据**同步文件，固定文件名，不参与版本裁剪；不包含图片/录屏媒体，已处理记录只留本机。
+- 五个固定名字文件都不是版本快照，不进入 `record-backup-*` 的恢复流程。
 - 编码：UTF-8
 - 内容：格式化 JSON（`.prettyPrinted`、`.sortedKeys`）
 - 日期：ISO 8601（`JSONEncoder.dateEncodingStrategy = .iso8601`）
@@ -37,6 +46,15 @@ record-merchant-categories.json
   - App 回到前台时检查；
   - 距上次备份超过 **300 秒**才写入；
   - 不保证 App 被系统杀死或未回到前台时自动备份。
+
+### 2.1 写入与读取时机
+
+- 五个固定名字同步文件是**变更即写**：本地数据修改后立即写本地文件，并写入同步文件夹。
+- 读取不是文件监听：只在 App 冷启动、从后台回到前台时调用 `syncWithCloud()`，读取远端文件并做合并。
+- 没有 `NSFilePresenter`、`NSMetadataQuery` 或定时轮询；其他设备刚写入的变更，当前 App 不会立刻看到。
+- iCloud Drive 的下载/上传由系统异步完成；本地 `Data(contentsOf:)` 读到的是当前可用的文件版本。
+- 固定文件当前是“先写本地版本、回前台再合并远端”的模型，多设备同时修改存在后写覆盖的风险；没有条目级冲突解决。
+- 版本快照是另一套机制：手动备份，或开启自动备份后前台按 300 秒间隔写入；读取只发生在进入备份列表和恢复时。
 
 ## 3. JSON 顶层结构
 
@@ -63,7 +81,9 @@ record-merchant-categories.json
   },
   "payrollSettings": {
     "salaryTaxMonthMode": "current"
-  }
+  },
+  "sceneProfiles": [],
+  "sceneSamples": {}
 }
 ```
 
@@ -83,8 +103,10 @@ record-merchant-categories.json
 | `budgets` | `BudgetDTO[]` | 是 | 预算项 |
 | `budgetSettings` | `BudgetSettingsDTO` | 否 | 预算周期/收入口径；老快照可以没有 |
 | `payrollSettings` | `PayrollSettingsDTO` | 否 | 工资算税配置；老快照可以没有 |
+| `sceneProfiles` | `SceneRecognitionProfile[]` | 否 | 用户自建场景策略；公共远端策略不写入；老快照可以没有 |
+| `sceneSamples` | `map<UUID, SceneStoredSample>` | 否 | 场景识别样本；老快照可以没有 |
 
-`record-pending-bills.json` 和 `record-merchant-categories.json` 是独立文件，不在这份版本快照的顶层字段中；详见第 11、12 节。
+`record-pending-bills.json`、`record-merchant-categories.json`、`record-scene-profiles.json`、`record-scene-profile-samples.json`、`record-scene-records.json` 是独立文件，不在这份版本快照的顶层字段中；详见第 11、12、13 节。
 
 当前实现没有显式 `schemaVersion` 字段；解码以字段是否存在为准。建议下一版本增加：
 
@@ -313,8 +335,11 @@ record-merchant-categories.json
 ```text
 <用户选择的同步根目录>/
 ├── record-backup-20261122-162600.json   移动端版本快照
-├── record-pending-bills.json              待确认账单实时同步
-├── record-merchant-categories.json        商户分类映射实时同步
+├── record-pending-bills.json              待确认账单同步
+├── record-merchant-categories.json        商户分类映射同步
+├── record-scene-profiles.json             用户场景策略同步
+├── record-scene-profile-samples.json      场景样本同步
+├── record-scene-records.json              场景识别记录元数据同步
 ├── Record备份-20261122/                   移动端可选目录
 │   └── record-backup-20261122-150000.json
 └── 记账清单/                              桌面端固定目录
@@ -425,6 +450,7 @@ hardware: {
 - `budgetSettings` 是可选字段，用于兼容旧快照。
 - `payrollSettings` 是可选字段，旧快照缺失时按 nil 处理。
 - `hardware` 是可选字段，旧快照缺失时按 nil 处理。
+- `sceneProfiles`、`sceneSamples` 是可选字段，旧快照缺失时按 nil 处理。
 - 未知字段会被 `Codable` 忽略；新增可选字段不会破坏旧客户端。
 - 当前没有显式 schema 版本、签名、校验和或加密。
 
@@ -439,7 +465,8 @@ hardware: {
 ## 10. 安全与隐私注意
 
 - 快照是明文 JSON，包含账单、备注、工资、个税、存款、预算以及硬件型号标识等敏感数据。
-- `record-pending-bills.json` 和 `record-merchant-categories.json` 也是明文文件，可能包含商户、金额、日期和分类映射，需按同等敏感级别保护。
+- `record-pending-bills.json`、`record-merchant-categories.json`、`record-scene-profiles.json`、`record-scene-profile-samples.json`、`record-scene-records.json` 也是明文文件，可能包含商户、金额、日期、分类映射、OCR 样本和识别记录，需按同等敏感级别保护。
+- 场景识别记录的媒体文件（图片/录屏）只在本机，不进入同步文件夹；记录元数据会同步。
 - 安全性依赖用户选择的存储位置和系统文件保护；App 不做额外加密。
 - 不要把快照发送到未授权的第三方服务。
 - 若后续需要跨账号/跨组织同步，应增加加密、签名、版本和冲突解决机制，而不是直接复用当前“整库覆盖”语义。
@@ -450,9 +477,11 @@ hardware: {
 
 - 云端文件名：`record-pending-bills.json`
 - 本地文件名：`pending-bills.json`（Application Support）
-- 类型：固定名字的实时同步文件
+- 类型：固定名字同步文件
 - 不参与 `record-backup-*` 的版本列表、裁剪和整库恢复
 - 不保存原始录屏、图片或视频
+
+> 当前新导入流程主要写入场景识别记录；本文件用于兼容旧版待确认数据和仍在使用 pending 流程的版本。新流程不再新增 pending 条目；如果已选同步目录且远端文件不存在，前台同步可能生成一份空文件。
 
 ### 11.2 JSON 结构
 
@@ -508,6 +537,8 @@ hardware: {
 
 ### 11.4 与正式账单的关系
 
+> 以下是旧版 pending 流程的兼容说明；当前主流程使用场景识别记录（见第 13 节和第 14.2 节），pending 文件主要为旧数据保留。
+
 - 待确认账单不会自动进入正式账单；只有点击「确认添加」才写入 SwiftData。
 - 确认后会从待确认文件移除并写入 tombstone。
 - 删除单条、清空全部、过滤与正式账单重复的记录，都会写 tombstone。
@@ -520,7 +551,7 @@ hardware: {
 
 - 云端文件名：`record-merchant-categories.json`
 - 本地文件名：`merchant-categories.json`（Application Support）
-- 类型：固定名字的实时同步文件
+- 类型：固定名字同步文件
 - 不参与版本快照恢复
 
 ### 12.2 JSON 结构
@@ -551,7 +582,7 @@ hardware: {
 
 ### 12.3 学习规则
 
-- 用户在待确认页修改一级分类或子分类时，立即学习。
+- 历史版本在待确认页修改分类时立即学习；当前新场景详情页暂未调用新的学习写入，但已有规则仍会被读取和应用。
 - 商户 key 的归一化：去空白、标点、符号，只保留字母/数字/汉字，再转小写。
 - 忽略空 key、长度小于 2 的 key，以及「其他」「打开」「关闭」。
 - 首次学习创建规则；再次学习增加 `hits` 并更新 `updatedAt`。
@@ -565,8 +596,8 @@ hardware: {
 
 1. OCR + 本地关键词规则；
 2. AI 服务校正（若启用）；
-3. 自动学习映射覆盖；
-4. 进入待确认页，用户仍可手动修改。
+3. 已有学习映射覆盖；
+4. 进入记录详情页，用户仍可手动修改。
 
 因此，用户手动学习过的商户分类优先于 AI 和内置关键词规则。
 
@@ -576,47 +607,199 @@ hardware: {
 - 恢复版本快照不会清空或覆盖学习映射。
 - 换设备时，只要选择同一个同步文件夹，映射文件会独立同步。
 
-## 13. 使用方式与功能说明
+## 13. 场景策略与样本同步文件
 
-### 13.1 首次配置
+### 13.1 用户场景策略
+
+- 云端文件名：`record-scene-profiles.json`
+- 本地文件名：`scene-profiles.json`（Application Support）
+- 类型：固定名字同步文件
+- 不参与 `record-backup-*` 的版本列表、裁剪和整库恢复
+
+结构：
+
+```json
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "UUID",
+      "name": "微信支付",
+      "keywords": ["微信支付", "支付成功"],
+      "excludeKeywords": [],
+      "dateDirection": "nearest",
+      "merchantDirection": "nearest",
+      "maxDistance": 0.18,
+      "ignoreWords": [],
+      "ignoreRegex": [],
+      "isEnabled": true,
+      "source": null,
+      "version": 1,
+      "createdAt": "2026-12-03T08:00:00Z",
+      "updatedAt": "2026-12-03T08:00:00Z"
+    }
+  ],
+  "tombstones": [
+    {
+      "id": "UUID",
+      "deletedAt": "2026-12-03T09:00:00Z"
+    }
+  ]
+}
+```
+
+- 只同步用户自建策略：`source != "remote"`；公共远端策略从远端拉取，不写入该文件。
+- 写入时机：新增、编辑、删除、替换用户策略时立即写本地文件和同步文件。
+- 读取时机：App 冷启动、回到前台时调用 `SceneProfileStore.syncWithCloud()`。
+- 合并规则：按 `id` 保留 `updatedAt` 更新的版本；tombstone 保留更晚的删除时间，只保留最近 90 天。
+- 全量快照的 `sceneProfiles` 也只包含用户自建策略；恢复快照会覆盖用户策略，但保留本机已有的公共远端策略。
+
+### 13.2 场景识别样本
+
+- 云端文件名：`record-scene-profile-samples.json`
+- 本地文件名：`scene-profile-samples.json`（Application Support）
+- 类型：固定名字同步文件
+- 不参与 `record-backup-*` 的版本列表、裁剪和整库恢复
+
+结构：
+
+```json
+{
+  "PROFILE_UUID": {
+    "lines": [
+      {
+        "text": "支付成功",
+        "midY": 120.5,
+        "minX": 20.0,
+        "maxX": 300.0
+      }
+    ],
+    "fallbackDate": "2026-12-03T08:00:00Z",
+    "updatedAt": "2026-12-03T08:00:00Z"
+  }
+}
+```
+
+- 写入时机：保存或删除样本时立即写本地文件和同步文件。
+- 读取时机：App 冷启动、回到前台时调用 `SceneProfileSampleStore.syncWithCloud()`。
+- 合并规则：按 profile key 合并，同一 key 保留 `updatedAt` 更新的样本。
+- 全量快照的 `sceneSamples` 也包含该 map；恢复快照会覆盖本机样本。
+
+### 13.3 场景识别记录元数据
+
+- 云端文件名：`record-scene-records.json`
+- 本地文件名：`scene-recognition-records.json`（Application Support）
+- 类型：固定名字同步文件
+- 只同步记录元数据，不同步 `scene-recognition-media/` 下的图片/录屏
+- 不参与 `record-backup-*` 的版本列表、裁剪和整库恢复
+
+结构：
+
+```json
+{
+  "version": 1,
+  "records": [
+    {
+      "id": "UUID",
+      "createdAt": "2026-12-03T08:00:00Z",
+      "source": "shortcut",
+      "mediaKind": "image",
+      "mediaFilename": "LOCAL_ONLY.jpg",
+      "bills": [],
+      "ignored": [],
+      "lineTexts": [],
+      "processedAt": null,
+      "updatedAt": "2026-12-03T08:00:00Z"
+    }
+  ],
+  "tombstones": [
+    {
+      "id": "UUID",
+      "deletedAt": "2026-12-03T09:00:00Z"
+    }
+  ],
+  "processed": [
+    {
+      "id": "UUID",
+      "processedAt": "2026-12-03T09:00:00Z"
+    }
+  ]
+}
+```
+
+- 写入时机：新建、更新、标记已处理、删除记录时立即写本地文件和同步文件。
+- 云端只写 `processedAt == nil` 的记录；已处理记录仍保留本机，但不进入同步文件。
+- `processed` 只同步“已处理”标记，不携带已处理记录的账单、OCR 或媒体。
+- 读取时机：App 冷启动、回到前台时调用 `SceneRecognitionRecordStore.syncWithCloud()`；没有文件监听。
+- 媒体文件不跨端：其他设备能看到记录和账单，但预览/图片/录屏显示为空；这是当前协议边界。
+- 全量快照不包含识别记录和媒体。
+
+#### 13.3.1 跨端合并规则
+
+- **新增**：按记录 `id` 取并集；远端存在的记录会插入本机列表。
+- **修改**：同一条记录按 `updatedAt` 做整条记录覆盖，不做字段级合并；旧记录没有 `updatedAt` 时使用 `processedAt`，再回退到 `createdAt`。
+- **同时间冲突**：`updatedAt` 相同时本机版本优先，远端版本被忽略。
+- **删除**：删除写 tombstone；记录同步时间晚于 `deletedAt` 时记录保留，否则删除生效。
+- **删除后修改**：如果修改时间晚于删除时间，记录会重新出现。
+- **已处理状态**：本机已处理记录不写入云端记录数组；云端只保留 `processed` 标记，其他设备收到后删除自己的未处理副本。
+- **已处理优先级**：本地已处理记录不会被远端未处理记录覆盖；远端已处理标记会清理本地未处理副本。
+- **tombstone 生命周期**：只保留最近 90 天；超过 90 天可能被旧设备重新带回。
+- **本地容量**：只淘汰已处理记录；本机未处理记录不会被 `trim()` 自动删除。已处理记录超过 10 条时，淘汰最旧已处理记录并写 tombstone。
+- **媒体去重边界**：云端按记录 `id` 合并，不按 `mediaHash` 跨端去重；两台设备各自导入同一图片/录屏时，可能保留两条不同 ID 的记录。
+- **并发写入风险**：本地修改会先写同步文件；如果两端在未读取远端变更前先后写云，仍存在后写覆盖前写的风险，当前没有文件监听或条目级冲突日志。
+
+### 13.4 不进入云端的本地数据
+
+以下数据当前不走同步文件夹，也不进入全量快照：
+
+- 已处理识别记录本身及其媒体文件 `scene-recognition-media/`（图片/录屏）；云端只保留 `processed` 标记。
+- 主 SwiftData 数据库本身；只有生成全量快照时才进入云端。
+- AI 服务配置：Endpoint、Model 在 UserDefaults，API Key 在 Keychain。
+- 外观、同步文件夹书签、自动备份开关、悬浮按钮位置等本地偏好。
+- 系统银行预设；全量快照只包含手动银行。
+- 公共远端场景策略；从远端拉取，不上传。
+- 桌面版 `.db`：iOS 只读取/恢复，不生成。
+
+## 14. 使用方式与功能说明
+
+### 14.1 首次配置
 
 1. 打开「设置 → 数据 → iCloud 同步」。
 2. 选择一个文件夹；建议使用 iCloud Drive 中的固定目录。
 3. 可选开启自动备份；自动备份回前台检查，间隔大于 5 分钟才写入。
 4. 无需登录业务账号，App 不建立 HTTP/WebSocket 同步连接。
 
-### 13.2 导入待确认账单
+### 14.2 导入与识别
 
-1. 长按 App 图标选择「导入账单截图或录屏」，或从「设置 → 数据 → 导入账单截图或录屏」进入。
-2. 选择图片或录屏，最多 20 个，按顺序识别。
-3. 识别完成后自动切回「账单」并打开待确认悬浮窗。
-4. 在悬浮窗修改时间、金额、分类、子分类、备注；点击取消会把修改写回待确认文件，点击确认才进入正式账单。
-5. 删除单条或清空会写 tombstone；离开账单页会自动收起悬浮窗，只保留悬浮按钮。
+1. 主账单右上角「识图导入」、快捷指令或设置入口进入导入。
+2. 当前使用系统 PhotosPicker 单选账单照片或录屏。
+3. 识别完成后写入场景识别记录，并在主界面提示有新的待处理记录。
+4. 从待处理入口直接打开记录详情，核对并确认后才写入正式账单。
+5. 旧版待确认账单仍通过 `record-pending-bills.json` 兼容同步。
 
-### 13.3 自动学习分类
+### 14.3 商户分类学习
 
-1. 在待确认页修改分类或子分类。
-2. 映射立即保存到 `record-merchant-categories.json`。
-3. 下次导入同一商户时，学习映射会覆盖关键词/AI 分类。
-4. 映射只影响之后的新识别，不反推已有正式账单。
+1. 学习规则保存在本机 `merchant-categories.json`，并同步为 `record-merchant-categories.json`。
+2. 当前版本保留读取/合并/应用逻辑；新的场景详情页暂未调用新的学习写入。
+3. 历史规则仍会在识别时应用，且不反推已有正式账单。
 
-### 13.4 版本备份与恢复
+### 14.4 版本备份与恢复
 
 1. 「iCloud 同步」中手动备份，或开启自动备份。
 2. 版本文件为 `record-backup-yyyyMMdd-HHmmss.json`，只保留最近 5 份。
 3. 恢复是整库覆盖：账单、分类、自定义银行、存款、工资、年终奖、预算和设置。
-4. 待确认账单和分类映射是独立的实时文件，不在版本快照内，也不会被版本恢复覆盖。
+4. 待确认账单、分类映射、场景策略、场景样本和识别记录元数据是独立同步文件，不在版本快照内，也不会被版本恢复覆盖；识别媒体仅在本机。
 5. 恢复前 App 建议先手动备份；恢复本身不会自动生成恢复前快照。
 
-### 13.5 多端与隐私
+### 14.5 多端与隐私
 
 - 只有同步文件夹位于 iCloud Drive 且登录同一 Apple ID 时，才会由系统跨设备同步。
-- 桌面端应忽略两个实时文件；版本快照仍按原协议互认。
-- 待确认账单、分类映射、版本快照都是明文 JSON。
+- 桌面端应忽略五个固定名字同步文件；版本快照仍按原协议互认。
+- 待确认账单、分类映射、场景策略、场景样本、识别记录和版本快照都是明文 JSON。
 - AI 服务的 Endpoint、Model 和 API Key 不进入同步目录；API Key 仅保存在本机 Keychain。
-- 原始录屏、截图和待确认媒体文件不上传。
+- 未处理识别记录元数据会上传；已处理记录本身和原始录屏/截图媒体文件不上传。
 
-## 14. 代码位置
+## 15. 代码位置
 
 - 快照写入/读取/恢复：`Record-iOS/Features/Settings/SyncFolderService.swift`
 - 移动端目录扫描（含 `记账清单/`、`Record备份-*`）：`SyncFolderService.loadBackups`
@@ -630,4 +813,232 @@ hardware: {
 - 待确认账单同步/合并：`Record-iOS/Features/Pending/PendingBillStore.swift`
 - 待确认账单模型：`Record-iOS/Features/Pending/PendingBill.swift`
 - 商户分类学习/合并：`Record-iOS/Features/Pending/CategoryLearningStore.swift`
+- 场景策略同步/合并：`Record-iOS/Features/Pending/SceneRecognitionModels.swift`
+- 场景样本同步/合并：`Record-iOS/Features/Pending/SceneProfileSampleStore.swift`
+- 场景识别记录同步/本地媒体：`Record-iOS/Features/Pending/SceneRecognitionRecordStore.swift`
 - AI 分类与内容校正：`Record-iOS/Features/Pending/AIClassificationService.swift`
+
+## 16. v2.0 可合并同步协议（目标设计，待实现）
+
+> 本节是目标协议。当前代码仍是 v1.8 的整库快照恢复；v1 恢复会覆盖本机，不能保留本机新增/删除/修改。
+
+### 16.1 目标
+
+解决两端各自新增、删除、修改后，B 同步 A 时不必抛弃本机数据。
+
+核心原则：
+
+- 默认「合并」，保留「覆盖本机」作为单独的高风险操作。
+- 所有可同步实体使用稳定 `syncID`。
+- 删除使用墓碑，不做物理消失。
+- 同一记录两端都改时做字段级合并；只有真正冲突才弹窗。
+- 墓碑保留 5 年。
+- 旧 v1 快照通过首次启动迁移兼容，但 v1 无法做字段级合并。
+
+### 16.2 稳定身份与元数据
+
+所有同步实体增加：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `syncID` | UUID | 跨设备稳定 ID，不使用本地 SwiftData ID |
+| `updatedAt` | Date | 最后修改时间 |
+| `deletedAt` | Date? | 删除墓碑；正常状态为 nil |
+
+覆盖实体：
+
+- 账单 `RecordItem`
+- 分类、子分类 `CategoryItem`
+- 自定义银行 `Bank`
+- 存款 `DepositRecord`
+- 工资 `SalaryRecord`
+- 年终奖 `AnnualBonus`
+- 预算 `BudgetItem`
+
+分类和银行额外保留稳定 `systemKey`（系统内置项）或 `syncID`（自定义项）；账单通过 `categoryID`、`subCategoryID`、`bankID` 关联，不再依赖名称。
+
+### 16.3 v2 快照结构
+
+```json
+{
+  "schemaVersion": 2,
+  "deviceID": "UUID",
+  "revision": 12,
+  "createdAt": "2026-12-03T12:00:00Z",
+  "baseRevision": "UUID",
+  "records": [
+    {
+      "syncID": "UUID",
+      "date": "2026-12-03T08:00:00Z",
+      "amount": 30.0,
+      "typeRaw": "expense",
+      "categoryID": "UUID",
+      "subCategoryID": "UUID",
+      "bankID": "UUID",
+      "remark": "午餐",
+      "countInBudget": true,
+      "updatedAt": "2026-12-03T08:00:00Z"
+    }
+  ],
+  "categories": [],
+  "banks": [],
+  "deposits": [],
+  "salaries": [],
+  "bonuses": [],
+  "budgets": [],
+  "settings": {
+    "budget": {},
+    "payroll": {}
+  },
+  "tombstones": [
+    {
+      "type": "record",
+      "syncID": "UUID",
+      "deletedAt": "2026-12-03T09:00:00Z"
+    }
+  ]
+}
+```
+
+v2 文件使用新前缀（例如 `record-state-<deviceID>.json` 与 `record-backup-v2-*`），避免 v1 客户端误读。
+
+### 16.4 三方合并
+
+每台设备保存一份上次成功合并后的 Base 状态。B 同步 A 时使用：
+
+- Base：B 上次同步后的状态
+- Local：B 当前状态
+- Remote：A 的设备状态
+
+按 `syncID` 对齐后：
+
+#### 新增
+- A 有、B 没有：加入 B。
+- B 有、A 没有：保留 B。
+- 两端都新增：ID 不同，默认保留两条；可按内容指纹提示重复，但不自动合并。
+
+#### 修改
+逐字段比较 Base / Local / Remote：
+
+- 只有一边改：采用改动值。
+- 两边改了不同字段：自动合并。
+- 两边改了同一字段且值不同：进入冲突列表。
+- 两边改成相同值：直接通过。
+
+#### 删除
+- 一边删除、另一边未改：删除。
+- 两端都删除：保留墓碑。
+- 一边删除、另一边修改：冲突弹窗，选择「保留删除」或「恢复并保留修改」。
+- 墓碑保留 5 年后清理；接受极旧设备可能复活数据的边界。
+
+#### 无 Base 的记录
+首次迁移、首次同步或远端独立生成的记录没有 Base。若 ID 相同但字段不同，按冲突处理，避免静默覆盖。
+
+### 16.5 字段级冲突
+
+冲突数据结构：
+
+```json
+{
+  "entityType": "record",
+  "syncID": "UUID",
+  "fields": [
+    {
+      "name": "remark",
+      "base": "午餐",
+      "local": "和同事午餐",
+      "remote": "客户午餐"
+    }
+  ]
+}
+```
+
+UI 按字段展示本机/对方值，支持：
+
+- 使用本机
+- 使用对方
+- 逐项选择
+- 对删除/修改冲突选择删除或恢复
+
+同步流程先合并无冲突字段，再把冲突记录放入待处理队列；用户确认前不写最终 Base。
+
+### 16.6 分类与银行
+
+- 分类使用 `syncID`，父分类使用 `parentID`，不再用名称作为身份。
+- 银行使用 `syncID`，存款使用 `bankID`。
+- 系统分类/银行使用稳定 `systemKey` 或确定性 ID，保证多端一致。
+- 重命名/排序不改变 ID，账单关联不丢。
+- 分类/银行删除写墓碑；若仍有账单引用，冲突提示「归档分类 / 改为未分类 / 取消删除」，不直接制造孤儿引用。
+
+### 16.7 旧数据与旧快照迁移
+
+#### 本机数据迁移
+首次启动执行 `MigrationV2`：
+
+1. 给所有实体生成 `syncID`。
+2. 建立分类/银行名称到 ID 的映射，回填账单和存款引用。
+3. 补 `updatedAt` / `deletedAt`。
+4. 生成第一份 v2 Base。
+5. 写入迁移版本标记，保证幂等。
+6. 迁移前保留一份 v1 快照，失败可回滚。
+
+#### v1 快照
+v1 快照没有 `syncID`，无法做字段级合并：
+
+- 新 App 可以读取 v1，但导入时按内容生成新 ID。
+- 提示「旧备份只能作为新记录合并，可能产生重复」。
+- 不承诺 v1 与本地数据做精确合并。
+- 旧 App 不读取 v2；v2 文件用新前缀隔离。
+
+### 16.8 文件布局与同步流程
+
+建议每台设备写自己的状态文件：
+
+```text
+record-state-<deviceID>.json
+record-backup-v2-<deviceID>-yyyyMMdd-HHmmss.json
+```
+
+B 同步 A：
+
+1. 扫描 A 的最新状态文件。
+2. 读取 B 的 Base、Local 和 A 的 Remote。
+3. 执行三方合并。
+4. 无冲突直接应用并更新 Base。
+5. 有冲突展示同步预览/冲突弹窗。
+6. 写回 B 的状态文件和 Base；不覆盖 A 的文件。
+
+保留 v1.8 的版本快照作为备份，但 v2 的合并使用独立状态文件。
+
+### 16.9 设置类数据
+
+预算设置、工资算税设置是单例对象，使用字段级 Base/Local/Remote 合并：
+
+- 两边改不同字段自动合并。
+- 同一字段冲突弹窗。
+- 未设置过的字段使用默认值。
+- 不把 API Key、AI Provider 密钥写入快照。
+
+### 16.10 实施阶段
+
+1. 数据模型增加 `syncID`、`updatedAt`、`deletedAt`，完成本地迁移。
+2. 定义 v2 DTO、墓碑和 Base 存储。
+3. 实现纯逻辑合并引擎，先覆盖账单。
+4. 扩展分类、银行、存款、工资、年终奖、预算和设置。
+5. 加冲突弹窗、同步预览和「合并/覆盖」入口。
+6. 每设备状态文件、5 年墓碑清理。
+7. v1 快照导入兼容。
+8. 最后升级桌面端协议。
+
+### 16.11 验收场景
+
+- A 新增、B 新增：合并后两条都在。
+- A 删除、B 未改：删除。
+- A 删除、B 修改：弹删除/保留冲突。
+- A 改字段 1、B 改字段 2：自动合并。
+- A/B 改同一字段：弹字段级冲突。
+- 两端都删除：墓碑一致。
+- 分类改名、银行改名：账单关联不丢。
+- 旧 v1 快照导入：不崩溃，提示重复风险。
+- 5 年墓碑清理：旧墓碑不无限增长。
+- 两端并发写：不因单一整库文件互相覆盖。

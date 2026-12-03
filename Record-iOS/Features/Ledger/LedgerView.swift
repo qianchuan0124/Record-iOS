@@ -172,6 +172,12 @@ struct LedgerView: View {
                             }
                         }
                 }
+                Button {
+                    AppRouter.shared.requestBillImport()
+                } label: {
+                    Image(systemName: "photo.on.rectangle")
+                }
+                .accessibilityLabel("导入图片或视频")
             }
             .font(.system(size: 19, weight: .medium))
             .foregroundStyle(Theme.text2)

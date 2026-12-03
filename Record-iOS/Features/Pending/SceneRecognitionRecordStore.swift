@@ -38,6 +38,40 @@ nonisolated struct SceneRecognitionRecord: Codable, Identifiable, Sendable {
     var lastAIBills: [PendingBill]?
     var lastAIUpdatedAt: Date?
     var processedAt: Date?
+    var updatedAt: Date?
+
+    var syncDate: Date {
+        updatedAt ?? processedAt ?? createdAt
+    }
+}
+
+nonisolated struct SceneRecognitionTombstone: Codable, Equatable, Sendable {
+    var id: UUID
+    var deletedAt: Date
+}
+
+nonisolated struct SceneRecognitionProcessedMarker: Codable, Equatable, Sendable {
+    var id: UUID
+    var processedAt: Date
+}
+
+nonisolated struct SceneRecognitionRecordFile: Codable, Sendable {
+    var version: Int
+    var records: [SceneRecognitionRecord]
+    var tombstones: [SceneRecognitionTombstone]
+    var processed: [SceneRecognitionProcessedMarker]? = nil
+
+    init(
+        version: Int = 1,
+        records: [SceneRecognitionRecord] = [],
+        tombstones: [SceneRecognitionTombstone] = [],
+        processed: [SceneRecognitionProcessedMarker]? = nil
+    ) {
+        self.version = version
+        self.records = records
+        self.tombstones = tombstones
+        self.processed = processed
+    }
 }
 
 @MainActor
@@ -46,6 +80,7 @@ final class SceneRecognitionRecordStore {
     static let shared = SceneRecognitionRecordStore()
 
     private static let filename = "scene-recognition-records.json"
+    private static let cloudFilename = "record-scene-records.json"
     private static let mediaDirectoryName = "scene-recognition-media"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -60,6 +95,8 @@ final class SceneRecognitionRecordStore {
     }()
 
     private(set) var records: [SceneRecognitionRecord] = []
+    private var tombstones: [UUID: Date] = [:]
+    private var processedMarkers: [UUID: Date] = [:]
 
     var unprocessedBillCount: Int {
         records
@@ -69,6 +106,7 @@ final class SceneRecognitionRecordStore {
 
     init() {
         load()
+        cleanupOrphanMedia()
     }
 
     func record(
@@ -103,6 +141,9 @@ final class SceneRecognitionRecordStore {
             updated.lastAIBills = nil
             updated.lastAIUpdatedAt = nil
             updated.processedAt = nil
+            updated.updatedAt = Date()
+            tombstones.removeValue(forKey: updated.id)
+            processedMarkers.removeValue(forKey: updated.id)
             records.remove(at: index)
             records.insert(updated, at: 0)
             trim()
@@ -135,7 +176,8 @@ final class SceneRecognitionRecordStore {
             storedLines: storedLines,
             profileName: profileName,
             profile: profile,
-            mediaHash: mediaHash
+            mediaHash: mediaHash,
+            updatedAt: Date()
         )
         records.insert(record, at: 0)
         trim()
@@ -145,7 +187,10 @@ final class SceneRecognitionRecordStore {
 
     func markProcessed(recordID: UUID) {
         guard let index = records.firstIndex(where: { $0.id == recordID }) else { return }
-        records[index].processedAt = Date()
+        let now = Date()
+        records[index].processedAt = now
+        records[index].updatedAt = now
+        processedMarkers[recordID] = now
         persist()
     }
 
@@ -154,6 +199,7 @@ final class SceneRecognitionRecordStore {
         records[index].lastAIInstruction = instruction
         records[index].lastAIBills = bills
         records[index].lastAIUpdatedAt = Date()
+        records[index].updatedAt = Date()
         persist()
     }
 
@@ -169,19 +215,21 @@ final class SceneRecognitionRecordStore {
         records[index].ignored = ignored
         records[index].profileName = profileName
         if let profile { records[index].profile = profile }
+        records[index].updatedAt = Date()
         persist()
     }
 
     func mediaURL(for record: SceneRecognitionRecord) -> URL? {
         guard !record.mediaFilename.isEmpty else { return nil }
-        return mediaDirectory.appendingPathComponent(record.mediaFilename)
+        let url = mediaDirectory.appendingPathComponent(record.mediaFilename)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     func delete(_ record: SceneRecognitionRecord) {
+        tombstones[record.id] = Date()
+        processedMarkers.removeValue(forKey: record.id)
         records.removeAll { $0.id == record.id }
-        if !record.mediaFilename.isEmpty {
-            try? FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(record.mediaFilename))
-        }
+        removeMedia(named: record.mediaFilename)
         persist()
     }
 
@@ -198,24 +246,198 @@ final class SceneRecognitionRecordStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: url),
-              let saved = try? Self.decoder.decode([SceneRecognitionRecord].self, from: data) else {
-            return
+        guard let data = try? Data(contentsOf: url) else { return }
+        if let file = try? Self.decoder.decode(SceneRecognitionRecordFile.self, from: data) {
+            records = file.records.sorted { $0.createdAt > $1.createdAt }
+            tombstones = Dictionary(uniqueKeysWithValues: file.tombstones.map { ($0.id, $0.deletedAt) })
+            processedMarkers = Dictionary(uniqueKeysWithValues: (file.processed ?? []).map { ($0.id, $0.processedAt) })
+        } else if let saved = try? Self.decoder.decode([SceneRecognitionRecord].self, from: data) {
+            records = saved.sorted { $0.createdAt > $1.createdAt }
         }
-        records = saved.sorted { $0.createdAt > $1.createdAt }
+        for record in records {
+            if let processedAt = record.processedAt {
+                processedMarkers[record.id] = processedMarkers[record.id] ?? processedAt
+            }
+        }
+        pruneTombstones()
     }
 
     private func persist() {
+        persistLocal()
+        writeCloud()
+    }
+
+    private func persistLocal() {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard let data = try? Self.encoder.encode(records) else { return }
+        guard let data = try? Self.encoder.encode(currentFile) else { return }
         try? data.write(to: url, options: .atomic)
     }
 
-    private func trim() {
-        let stale = records.dropFirst(10)
-        for record in stale where !record.mediaFilename.isEmpty {
-            try? FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(record.mediaFilename))
+    func syncWithCloud() {
+        guard let remote = readCloud() else {
+            writeCloud()
+            return
         }
-        records = Array(records.prefix(10))
+        let merged = merge(local: currentFile, remote: remote)
+        let mergedIDs = Set(merged.records.map(\.id))
+        for record in records where !mergedIDs.contains(record.id) {
+            removeMedia(named: record.mediaFilename)
+        }
+        records = merged.records
+        tombstones = Dictionary(uniqueKeysWithValues: merged.tombstones.map { ($0.id, $0.deletedAt) })
+        processedMarkers = Dictionary(uniqueKeysWithValues: (merged.processed ?? []).map { ($0.id, $0.processedAt) })
+        persistLocal()
+        writeCloud()
+    }
+
+    private var currentFile: SceneRecognitionRecordFile {
+        SceneRecognitionRecordFile(
+            records: records,
+            tombstones: tombstones
+                .map { SceneRecognitionTombstone(id: $0.key, deletedAt: $0.value) }
+                .sorted { $0.deletedAt > $1.deletedAt },
+            processed: processedMarkers
+                .map { SceneRecognitionProcessedMarker(id: $0.key, processedAt: $0.value) }
+                .sorted { $0.processedAt > $1.processedAt }
+        )
+    }
+
+    private var cloudFile: SceneRecognitionRecordFile {
+        SceneRecognitionRecordFile(
+            records: records.filter { $0.processedAt == nil },
+            tombstones: currentFile.tombstones,
+            processed: currentFile.processed
+        )
+    }
+
+    private func merge(
+        local: SceneRecognitionRecordFile,
+        remote: SceneRecognitionRecordFile
+    ) -> SceneRecognitionRecordFile {
+        var processedByID = Dictionary(uniqueKeysWithValues: (local.processed ?? []).map { ($0.id, $0.processedAt) })
+        for marker in remote.processed ?? [] {
+            processedByID[marker.id] = max(processedByID[marker.id] ?? .distantPast, marker.processedAt)
+        }
+        for record in local.records {
+            if let processedAt = record.processedAt {
+                processedByID[record.id] = max(processedByID[record.id] ?? .distantPast, processedAt)
+            }
+        }
+        for record in remote.records {
+            if let processedAt = record.processedAt {
+                processedByID[record.id] = max(processedByID[record.id] ?? .distantPast, processedAt)
+            }
+        }
+
+        var recordByID = Dictionary(uniqueKeysWithValues: local.records.map { ($0.id, $0) })
+        for record in remote.records {
+            if let localRecord = recordByID[record.id] {
+                if localRecord.processedAt != nil { continue }
+                if record.processedAt != nil { continue }
+                if record.syncDate > localRecord.syncDate {
+                    recordByID[record.id] = record
+                }
+            } else if record.processedAt == nil {
+                recordByID[record.id] = record
+            }
+        }
+
+        recordByID = recordByID.filter { id, record in
+            if record.processedAt == nil, processedByID[id] != nil { return false }
+            return true
+        }
+
+        var tombstoneByID: [UUID: Date] = [:]
+        for tombstone in local.tombstones + remote.tombstones {
+            if let existing = tombstoneByID[tombstone.id], existing >= tombstone.deletedAt {
+                continue
+            }
+            tombstoneByID[tombstone.id] = tombstone.deletedAt
+        }
+
+        recordByID = recordByID.filter { id, record in
+            guard let deletedAt = tombstoneByID[id] else { return true }
+            return record.syncDate > deletedAt
+        }
+
+        let cutoff = Date().addingTimeInterval(-90 * 24 * 60 * 60)
+        let tombstones = tombstoneByID
+            .filter { $0.value >= cutoff }
+            .map { SceneRecognitionTombstone(id: $0.key, deletedAt: $0.value) }
+            .sorted { $0.deletedAt > $1.deletedAt }
+        let processed = processedByID
+            .filter { $0.value >= cutoff }
+            .map { SceneRecognitionProcessedMarker(id: $0.key, processedAt: $0.value) }
+            .sorted { $0.processedAt > $1.processedAt }
+
+        return SceneRecognitionRecordFile(
+            records: recordByID.values.sorted { $0.createdAt > $1.createdAt },
+            tombstones: tombstones,
+            processed: processed
+        )
+    }
+
+    private func trim() {
+        let stale = records.dropFirst(10).filter { $0.processedAt != nil }
+        guard !stale.isEmpty else { return }
+        let staleIDs = Set(stale.map(\.id))
+        for record in stale {
+            tombstones[record.id] = Date()
+            processedMarkers[record.id] = record.processedAt ?? Date()
+            removeMedia(named: record.mediaFilename)
+        }
+        records.removeAll { staleIDs.contains($0.id) }
+        pruneTombstones()
+    }
+
+    private func pruneTombstones() {
+        let cutoff = Date().addingTimeInterval(-90 * 24 * 60 * 60)
+        tombstones = tombstones.filter { $0.value >= cutoff }
+        processedMarkers = processedMarkers.filter { $0.value >= cutoff }
+    }
+
+    func cleanupOrphanMedia(olderThan age: TimeInterval = 24 * 60 * 60) {
+        let referenced = Set(records.map(\.mediaFilename).filter { !$0.isEmpty })
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: mediaDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: .skipsHiddenFiles
+        ) else { return }
+        let cutoff = Date().addingTimeInterval(-age)
+        for file in files where !referenced.contains(file.lastPathComponent) {
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                ?? .distantPast
+            if date < cutoff {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func removeMedia(named filename: String) {
+        guard !filename.isEmpty else { return }
+        try? FileManager.default.removeItem(at: mediaDirectory.appendingPathComponent(filename))
+    }
+
+    private var cloudURL: URL? {
+        SyncFolderService.resolveFolder()?.appendingPathComponent(Self.cloudFilename)
+    }
+
+    private func readCloud() -> SceneRecognitionRecordFile? {
+        guard let url = cloudURL else { return nil }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url),
+              let file = try? Self.decoder.decode(SceneRecognitionRecordFile.self, from: data) else {
+            return nil
+        }
+        return file
+    }
+
+    private func writeCloud() {
+        guard let data = try? Self.encoder.encode(cloudFile),
+              let url = cloudURL else { return }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        try? data.write(to: url, options: .atomic)
     }
 }

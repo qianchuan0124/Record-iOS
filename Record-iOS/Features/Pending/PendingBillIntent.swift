@@ -21,9 +21,8 @@ nonisolated struct BillImportOutput: Codable, Sendable {
 }
 
 struct ImportBillResultSnippetView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     let output: BillImportOutput
+    @ScaledMetric(relativeTo: .body) private var actionFontSize: CGFloat = 19
 
     private var expense: Double {
         output.items.filter { $0.type == .expense }.reduce(0) { $0 + $1.amount }
@@ -34,59 +33,71 @@ struct ImportBillResultSnippetView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if output.count > 0 {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(L10n.Pending.intentSuccessTitle)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: output.count > 0 ? "checkmark" : "exclamationmark")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(output.count > 0 ? Color.green : Color.orange, in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(output.count > 0 ? L10n.Pending.intentSuccessTitle : L10n.Pending.parseEmpty)
                         .font(.headline)
+                    if output.count > 0 {
+                        Text(L10n.Pending.count(output.count))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                Text(L10n.Pending.count(output.count))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 20) {
+
+                Spacer(minLength: 8)
+            }
+
+            if output.count > 0, expense > 0 || income > 0 {
+                HStack(spacing: 8) {
                     if expense > 0 {
-                        amountColumn(title: L10n.Common.expense, value: expense)
+                        amountTile(title: L10n.Common.expense, value: expense, color: .primary)
                     }
                     if income > 0 {
-                        amountColumn(title: L10n.Common.income, value: income)
+                        amountTile(title: L10n.Common.income, value: income, color: .primary)
                     }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
-                    Text(L10n.Pending.parseEmpty)
-                        .font(.headline)
                 }
             }
 
-            Link(destination: sceneURL) {
-                HStack {
-                    Text(L10n.Pending.intentOpenApp)
-                    Spacer()
-                    Image(systemName: "arrow.up.forward.app")
-                }
-                .font(.headline)
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.accentColor.opacity(colorScheme == .dark ? 0.32 : 0.18), lineWidth: 0.5)
-                }
-            }
-            .buttonStyle(.plain)
+            openAppButton
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemBackground))
-        )
+    }
+
+    @ViewBuilder
+    private var openAppButton: some View {
+        if #available(iOS 26.0, *) {
+            openAppButtonBase
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(Theme.brand)
+                .frame(maxWidth: .infinity)
+        } else {
+            openAppButtonBase
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(Theme.brand)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var openAppButtonBase: some View {
+        Link(destination: sceneURL) {
+            Text(L10n.Pending.intentOpenApp)
+                .font(.system(size: actionFontSize, weight: .medium))
+                .padding(.vertical, 2.5)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var sceneURL: URL {
@@ -96,15 +107,23 @@ struct ImportBillResultSnippetView: View {
         return URL(string: "recordios://")!
     }
 
-    private func amountColumn(title: String, value: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func amountTile(title: String, value: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(String(format: "¥%.2f", value))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
+            Text("¥\(String(format: "%.2f", value))")
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .foregroundStyle(color)
+                .monospacedDigit()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(uiColor: .tertiarySystemFill))
+        )
     }
 }
 
@@ -158,30 +177,11 @@ nonisolated enum PendingBillImportRunner {
                 lineTexts: recognized.lines
             )
             PendingBillStore.shared.endAnalyzing()
-            if let record {
-                AppRouter.shared.requestSceneReview(recordID: record.id)
-            }
             return record?.id
         }
         logger.notice("staged local count=\(localItems.count)")
         PendingImportLog.write("staged local count=\(localItems.count)")
         return BillImportOutput(count: localItems.count, items: localItems, recordID: recordID)
-    }
-
-    static func successDialog(for output: BillImportOutput) -> IntentDialog {
-        guard output.count > 0 else {
-            return IntentDialog(stringLiteral: "没有识别到可入账的账单")
-        }
-        let expense = output.items
-            .filter { $0.type == .expense }
-            .reduce(0) { $0 + $1.amount }
-        let income = output.items
-            .filter { $0.type == .income }
-            .reduce(0) { $0 + $1.amount }
-        var summary = "识别完成：\(output.count) 笔待确认"
-        if expense > 0 { summary += "，支出 ¥\(String(format: "%.2f", expense))" }
-        if income > 0 { summary += "，收入 ¥\(String(format: "%.2f", income))" }
-        return IntentDialog(stringLiteral: summary)
     }
 
     static func outputJSON(_ output: BillImportOutput) -> String {
@@ -195,18 +195,18 @@ nonisolated enum PendingBillImportRunner {
 }
 
 struct ImportBillVideoIntent: AppIntent {
-    static var title: LocalizedStringResource = "导入账单录屏"
-    static var description = IntentDescription("识别录屏中的支付账单，暂存为待确认记录。")
+    static var title: LocalizedStringResource = "导入账单照片或录屏"
+    static var description = IntentDescription("识别账单照片或录屏中的支付信息，暂存为待确认记录。")
     static var openAppWhenRun: Bool { false }
 
-    @Parameter(title: "录屏")
+    @Parameter(title: "账单照片或录屏")
     var video: IntentFile
 
     static var parameterSummary: some ParameterSummary {
-        Summary("导入账单录屏 \(\.$video)")
+        Summary("导入账单照片或录屏 \(\.$video)")
     }
 
-    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> & ShowsSnippetView {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let fileURL: URL
         let temporaryURL: URL?
         if let url = video.fileURL {
@@ -226,7 +226,6 @@ struct ImportBillVideoIntent: AppIntent {
         let output = try await PendingBillImportRunner.run(fileURL: fileURL)
         return .result(
             value: PendingBillImportRunner.outputJSON(output),
-            dialog: PendingBillImportRunner.successDialog(for: output),
             view: ImportBillResultSnippetView(output: output)
         )
     }
@@ -244,7 +243,7 @@ struct RecognizeBillImageIntent: AppIntent {
         Summary("识别账单截图 \(\.$image)")
     }
 
-    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ShowsSnippetView {
         let fileURL: URL
         let temporaryURL: URL?
         if let url = image.fileURL {
@@ -265,7 +264,7 @@ struct RecognizeBillImageIntent: AppIntent {
         let output = try await PendingBillImportRunner.run(fileURL: fileURL)
         return .result(
             value: PendingBillImportRunner.outputJSON(output),
-            dialog: PendingBillImportRunner.successDialog(for: output)
+            view: ImportBillResultSnippetView(output: output)
         )
     }
 }
@@ -275,9 +274,9 @@ struct RecordAppShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: ImportBillVideoIntent(),
             phrases: [
-                "用 \(.applicationName) 导入账单录屏"
+                "用 \(.applicationName) 导入账单照片或录屏"
             ],
-            shortTitle: "导入账单录屏",
+            shortTitle: "导入账单照片或录屏",
             systemImageName: "doc.text.viewfinder"
         )
         AppShortcut(

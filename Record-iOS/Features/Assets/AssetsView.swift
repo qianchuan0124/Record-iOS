@@ -418,14 +418,14 @@ struct AssetsView: View {
                 Button {
                     editingDeposit = item
                 } label: {
-                    Label(L10n.Assets.update, systemImage: "pencil")
+                    Image(systemName: "pencil")
                 }
                 .tint(Theme.brand)
 
                 Button(role: .destructive) {
                     requestDelete { delete(item, message: L10n.Toast.depositDeleted) }
                 } label: {
-                    Label(L10n.Common.delete, systemImage: "trash")
+                    Image(systemName: "trash")
                 }
             }
     }
@@ -628,14 +628,14 @@ struct AssetsView: View {
                         Button {
                             editingBonus = item
                         } label: {
-                            Label(L10n.Common.edit, systemImage: "pencil")
+                            Image(systemName: "pencil")
                         }
                         .tint(Theme.brand)
 
                         Button(role: .destructive) {
                             requestDelete { delete(item, message: L10n.Toast.bonusDeleted) }
                         } label: {
-                            Label(L10n.Common.delete, systemImage: "trash")
+                            Image(systemName: "trash")
                         }
                     }
             case .salary(let item):
@@ -646,14 +646,14 @@ struct AssetsView: View {
                         Button {
                             editingSalary = item
                         } label: {
-                            Label(L10n.Common.edit, systemImage: "pencil")
+                            Image(systemName: "pencil")
                         }
                         .tint(Theme.brand)
 
                         Button(role: .destructive) {
                             requestDelete { delete(item, message: L10n.Toast.salaryDeleted) }
                         } label: {
-                            Label(L10n.Common.delete, systemImage: "trash")
+                            Image(systemName: "trash")
                         }
                     }
             }

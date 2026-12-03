@@ -19,6 +19,7 @@ struct SceneMediaPreview: View {
     var height: CGFloat = 220
     var width: CGFloat? = nil
     var interactive: Bool = true
+    var showsBorder: Bool = true
 
     @State private var showViewer = false
 
@@ -73,6 +74,12 @@ struct SceneMediaPreview: View {
         }
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            if showsBorder {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.text3.opacity(0.10), lineWidth: 0.8)
+            }
+        }
     }
 }
 

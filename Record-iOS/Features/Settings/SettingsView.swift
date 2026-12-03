@@ -2065,7 +2065,7 @@ private struct CategoryManageView: View {
                         Button(role: .destructive) {
                             deleteTarget = item
                         } label: {
-                            Label(L10n.Common.delete, systemImage: "archivebox")
+                            Image(systemName: "archivebox")
                         }
                     }
             }
@@ -2581,7 +2581,7 @@ private struct AddCategoryView: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || CategoryRepair.isCorrupted(name))
                 }
             }
         }

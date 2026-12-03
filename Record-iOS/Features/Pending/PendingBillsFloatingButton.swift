@@ -11,7 +11,8 @@ struct PendingBillsFloatingButton: View {
     @AppStorage("pending.button.collapsed") private var savedCollapsed = false
     @AppStorage("pending.button.edge") private var savedEdge = "right"
 
-    @GestureState private var dragTranslation: CGSize = .zero
+    @State private var visualCenter: CGPoint?
+    @State private var dragStartCenter: CGPoint?
 
     private let collapsedWidth: CGFloat = 44
     private let expandedWidth: CGFloat = 128
@@ -37,17 +38,6 @@ struct PendingBillsFloatingButton: View {
         return defaultCenter
     }
 
-    private var displayCenter: CGPoint {
-        let base = resolvedCenter
-        return clamp(
-            CGPoint(
-                x: base.x + dragTranslation.width,
-                y: base.y + dragTranslation.height
-            ),
-            width: buttonWidth
-        )
-    }
-
     private var edge: HorizontalEdge {
         savedEdge == "left" ? .left : .right
     }
@@ -70,23 +60,33 @@ struct PendingBillsFloatingButton: View {
             .background(Theme.brandGradient, in: Capsule())
             .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
             .contentShape(Capsule())
-            .position(displayCenter)
-            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: savedCollapsed)
-            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: savedEdge)
-            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: savedX)
-            .animation(.spring(response: 0.34, dampingFraction: 0.82), value: savedY)
+            .position(visualCenter ?? resolvedCenter)
+            .animation(.easeInOut(duration: 0.22), value: savedCollapsed)
+            .onAppear {
+                visualCenter = resolvedCenter
+            }
+            .onChange(of: containerSize) { _, _ in
+                guard dragStartCenter == nil else { return }
+                visualCenter = resolvedCenter
+            }
             .gesture(
                 DragGesture(minimumDistance: 6)
-                    .updating($dragTranslation) { value, state, _ in
-                        state = value.translation
-                    }
-                    .onEnded { value in
-                        finishDrag(
+                    .onChanged { value in
+                        if dragStartCenter == nil {
+                            dragStartCenter = visualCenter ?? resolvedCenter
+                        }
+                        guard let base = dragStartCenter else { return }
+                        visualCenter = clamp(
                             CGPoint(
-                                x: resolvedCenter.x + value.translation.width,
-                                y: resolvedCenter.y + value.translation.height
-                            )
+                                x: base.x + value.translation.width,
+                                y: base.y + value.translation.height
+                            ),
+                            width: buttonWidth
                         )
+                    }
+                    .onEnded { _ in
+                        finishDrag(visualCenter ?? resolvedCenter)
+                        dragStartCenter = nil
                     }
             )
             .onTapGesture {
@@ -143,41 +143,56 @@ struct PendingBillsFloatingButton: View {
                     .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: savedCollapsed)
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: count)
     }
 
     private func finishDrag(_ candidate: CGPoint) {
         let clamped = clamp(candidate, width: buttonWidth)
         if clamped.x <= snapDistance {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
-                savedCollapsed = true
-                savedEdge = "left"
-                savedY = clamped.y
+            savedCollapsed = true
+            savedEdge = "left"
+            savedY = clamped.y
+            withAnimation(.easeInOut(duration: 0.22)) {
+                visualCenter = collapsedCenter(edge: .left, y: clamped.y)
             }
         } else if clamped.x >= containerSize.width - snapDistance {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
-                savedCollapsed = true
-                savedEdge = "right"
-                savedY = clamped.y
+            savedCollapsed = true
+            savedEdge = "right"
+            savedY = clamped.y
+            withAnimation(.easeInOut(duration: 0.22)) {
+                visualCenter = collapsedCenter(edge: .right, y: clamped.y)
             }
         } else {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
-                savedCollapsed = false
-                savedX = clamped.x
-                savedY = clamped.y
+            savedCollapsed = false
+            savedX = clamped.x
+            savedY = clamped.y
+            withAnimation(.easeInOut(duration: 0.22)) {
+                visualCenter = clamp(clamped, width: expandedWidth)
             }
         }
     }
 
     private func expand() {
-        let x = edge == .left
-            ? edgeInset + expandedWidth / 2
-            : containerSize.width - edgeInset - expandedWidth / 2
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+        let target = clamp(
+            CGPoint(
+                x: edge == .left
+                    ? edgeInset + expandedWidth / 2
+                    : containerSize.width - edgeInset - expandedWidth / 2,
+                y: resolvedY
+            ),
+            width: expandedWidth
+        )
+        withAnimation(.easeInOut(duration: 0.22)) {
             savedCollapsed = false
-            savedX = x
+            savedX = target.x
+            visualCenter = target
         }
+    }
+
+    private func collapsedCenter(edge: HorizontalEdge, y: CGFloat) -> CGPoint {
+        CGPoint(
+            x: edge == .left ? collapsedWidth / 2 + edgeInset : containerSize.width - collapsedWidth / 2 - edgeInset,
+            y: clamp(CGPoint(x: 0, y: y), width: collapsedWidth).y
+        )
     }
 
     private func clamp(_ point: CGPoint, width: CGFloat) -> CGPoint {

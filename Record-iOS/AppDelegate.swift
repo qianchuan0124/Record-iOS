@@ -15,6 +15,7 @@ final class AppRouter {
 
     var importRequest: UUID?
     var sceneReviewRequest: UUID?
+    var suppressPendingNotice = false
 
     func requestBillImport() {
         importRequest = UUID()
@@ -27,6 +28,7 @@ final class AppRouter {
 
     func requestSceneReview(recordID: UUID) {
         sceneReviewRequest = recordID
+        suppressPendingNotice = true
         NotificationCenter.default.post(name: .sceneReviewRequested, object: nil)
     }
 
@@ -47,7 +49,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         application.shortcutItems = [
             UIApplicationShortcutItem(
                 type: Self.importShortcutType,
-                localizedTitle: "导入账单图或录屏",
+                localizedTitle: "导入账单照片或录屏",
                 localizedSubtitle: nil,
                 icon: UIApplicationShortcutIcon(systemImageName: "doc.text.viewfinder")
             )
@@ -112,7 +114,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             AppDelegate.handleShortcut(
                 UIApplicationShortcutItem(
                     type: AppDelegate.importShortcutType,
-                    localizedTitle: "导入账单图或录屏"
+                    localizedTitle: "导入账单照片或录屏"
                 )
             )
         }

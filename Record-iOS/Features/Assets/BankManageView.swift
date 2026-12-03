@@ -28,7 +28,7 @@ struct BankManageView: View {
                                     Button(role: .destructive) {
                                         pendingDelete = bank
                                     } label: {
-                                        Label(L10n.Common.delete, systemImage: "trash")
+                                        Image(systemName: "trash")
                                     }
                                 }
                         }
