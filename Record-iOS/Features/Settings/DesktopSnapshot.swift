@@ -142,7 +142,18 @@ enum DesktopSnapshot {
 
         let recordColumns = columns(db, "record")
         let budgetColumn = recordColumns.contains("countInBudget") ? "countInBudget" : "1"
-        try rows(db, "SELECT amount, type, date, category, subCategory, remark, \(budgetColumn) FROM record WHERE isDeleted = 0") { stmt in
+        // 桌面端已经有一条记录一个 syncUuid，导入时优先沿用，避免"同一天两笔相同消费"被派生成同一个 ID
+        let uuidColumn = recordColumns.contains("syncUuid") ? "syncUuid" : "''"
+        var importedRecordIDs = Set<UUID>()
+        func uniqueRecordID(_ candidate: UUID) -> UUID {
+            if importedRecordIDs.insert(candidate).inserted {
+                return candidate
+            }
+            let next = StableUUID.make("record|legacy-duplicate|\(candidate.uuidString)|\(importedRecordIDs.count)")
+            importedRecordIDs.insert(next)
+            return next
+        }
+        try rows(db, "SELECT amount, type, date, category, subCategory, remark, \(budgetColumn), \(uuidColumn) FROM record WHERE isDeleted = 0") { stmt in
             let category = CategoryRepair.importedName(
                 text(stmt, 3),
                 parent: nil,
@@ -159,6 +170,16 @@ enum DesktopSnapshot {
             let recordType = text(stmt, 1) == "收入" ? RecordType.income : RecordType.expense
             let recordRemark = text(stmt, 5)
             let recordCountInBudget = sqlite3_column_int(stmt, 6) != 0
+            let rawUUID = text(stmt, 7).trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidateID = UUID(uuidString: rawUUID.uppercased()) ?? SyncStableID.record(
+                date: recordDate,
+                amount: recordAmount,
+                typeRaw: recordType.rawValue,
+                category: category,
+                subCategory: subCategory,
+                remark: recordRemark,
+                countInBudget: recordCountInBudget
+            )
             context.insert(RecordItem(
                 date: recordDate,
                 amount: recordAmount,
@@ -167,15 +188,7 @@ enum DesktopSnapshot {
                 subCategory: subCategory,
                 remark: recordRemark,
                 countInBudget: recordCountInBudget,
-                syncID: SyncStableID.record(
-                    date: recordDate,
-                    amount: recordAmount,
-                    typeRaw: recordType.rawValue,
-                    category: category,
-                    subCategory: subCategory,
-                    remark: recordRemark,
-                    countInBudget: recordCountInBudget
-                ),
+                syncID: uniqueRecordID(candidateID),
                 originPlatform: SyncPlatform.desktop.rawValue
             ))
         }

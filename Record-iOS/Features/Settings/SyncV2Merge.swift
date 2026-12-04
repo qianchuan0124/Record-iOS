@@ -108,6 +108,7 @@ struct SyncMergeReport: Identifiable {
     var insertedPayroll = 0
     var insertedBudgets = 0
     var conflicts: [SyncConflict] = []
+    var warnings: [String] = []
     var localPlatform: SyncPlatform = .ios
     var remotePlatform: SyncPlatform = .unknown
     var remoteDeviceName: String = ""
@@ -206,12 +207,14 @@ enum SyncV2Merge {
         do {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let remote = try decoder.decode(SyncSnapshot.Payload.self, from: data)
+        var remote = try decoder.decode(SyncSnapshot.Payload.self, from: data)
         guard (remote.schemaVersion ?? 0) >= 2 else { throw SyncError.notMergeable }
-        try validateUniqueEntities(remote)
+        var warnings: [String] = []
+        disambiguateDuplicateIds(&remote, warnings: &warnings)
 
         let localData = try SyncSnapshot.makeData(context: context)
         let local = try decoder.decode(SyncSnapshot.Payload.self, from: localData)
+        pairLegacyRecords(remote: &remote, local: local, warnings: &warnings)
         let base: SyncSnapshot.Payload? = {
             let url = baseURL(for: remote.deviceID)
             guard let data = try? Data(contentsOf: url) else { return nil }
@@ -219,6 +222,7 @@ enum SyncV2Merge {
         }()
 
         var report = SyncMergeReport()
+        report.warnings = warnings
         report.remotePlatform = SyncPlatform(rawValue: remote.platform ?? "") ?? .ios
         report.remoteDeviceName = remote.device
         report.remotePayload = remote
@@ -369,19 +373,113 @@ enum SyncV2Merge {
         try baseData.write(to: baseURL(for: remote.deviceID), options: .atomic)
     }
 
-    private static func validateUniqueEntities(_ payload: SyncSnapshot.Payload) throws {
-        var seen = Set<UUID>()
-        func add(_ id: UUID?) throws {
-            guard let id else { return }
-            guard seen.insert(id).inserted else { throw SyncError.notMergeable }
+    // 旧版本用"字段哈希"派生 syncID，同一天两笔完全相同的消费会算出同一个 ID；
+    // 以前直接 throw 会让整份快照都合不进来。这里按出现顺序重新分配稳定后缀 ID。
+    private static func disambiguateDuplicateIds(
+        _ payload: inout SyncSnapshot.Payload,
+        warnings: inout [String]
+    ) {
+        func dedupe<T>(_ list: inout [T], type: String, id: (T) -> UUID?, setId: (inout T, UUID) -> Void) {
+            var seen: [UUID: Int] = [:]
+            for index in list.indices {
+                guard let current = id(list[index]) else { continue }
+                let count = (seen[current] ?? 0) + 1
+                seen[current] = count
+                if count > 1 {
+                    let next = StableUUID.make("\(type)|duplicate|\(count)|\(current.uuidString)")
+                    setId(&list[index], next)
+                    warnings.append("\(type): syncID \(current.uuidString) 第 \(count) 次出现，已重新分配为 \(next.uuidString)")
+                }
+            }
         }
-        for item in payload.records { try add(item.syncID) }
-        for item in payload.categories { try add(item.syncID) }
-        for item in payload.customBanks ?? [] { try add(item.syncID) }
-        for item in payload.deposits { try add(item.syncID) }
-        for item in payload.salaries { try add(item.syncID) }
-        for item in payload.bonuses { try add(item.syncID) }
-        for item in payload.budgets { try add(item.syncID) }
+        dedupe(&payload.records, type: "record", id: { $0.syncID }, setId: { $0.syncID = $1 })
+        dedupe(&payload.categories, type: "category", id: { $0.syncID }, setId: { $0.syncID = $1 })
+        if var banks = payload.customBanks {
+            dedupe(&banks, type: "bank", id: { $0.syncID }, setId: { $0.syncID = $1 })
+            payload.customBanks = banks
+        }
+        dedupe(&payload.deposits, type: "deposit", id: { $0.syncID }, setId: { $0.syncID = $1 })
+        dedupe(&payload.salaries, type: "salary", id: { $0.syncID }, setId: { $0.syncID = $1 })
+        dedupe(&payload.bonuses, type: "bonus", id: { $0.syncID }, setId: { $0.syncID = $1 })
+        dedupe(&payload.budgets, type: "budget", id: { $0.syncID }, setId: { $0.syncID = $1 })
+    }
+
+    // 稳定 ID（旧版派生）的版本位为 5；新记录是随机 UUID v4。
+    private static func isStableUuid(_ uuid: UUID) -> Bool {
+        (uuid.uuid.6 & 0xF0) == 0x50
+    }
+
+    private static func recordContentKey(
+        date: Date,
+        amount: Double,
+        typeRaw: String,
+        category: String,
+        subCategory: String,
+        remark: String,
+        countInBudget: Bool
+    ) -> String {
+        let seconds = Int(date.timeIntervalSince1970.rounded())
+        let cents = Int((amount * 100).rounded())
+        return "\(seconds)|\(cents)|\(typeRaw)|\(category)|\(subCategory)|\(remark)|\(countInBudget ? 1 : 0)"
+    }
+
+    // 只针对"旧版按字段派生 ID"的记录：同一个 ID 在快照里出现多次时，按内容找一条未被占用的本地旧记录配对，
+    // 避免合并时多插入一笔（新记录用随机 UUID，不会走到这里）。
+    private static func pairLegacyRecords(
+        remote: inout SyncSnapshot.Payload,
+        local: SyncSnapshot.Payload,
+        warnings: inout [String]
+    ) {
+        guard !remote.records.isEmpty, !local.records.isEmpty else { return }
+        let localIDs = Set(local.records.compactMap(\.syncID))
+        var claimed = Set<UUID>()
+        var candidates: [String: [UUID]] = [:]
+        for item in local.records {
+            guard let id = item.syncID, isStableUuid(id) else { continue }
+            let key = recordContentKey(
+                date: item.date,
+                amount: item.amount,
+                typeRaw: item.typeRaw,
+                category: item.category,
+                subCategory: item.subCategory,
+                remark: item.remark,
+                countInBudget: item.countInBudget
+            )
+            candidates[key, default: []].append(id)
+        }
+        var occurrence: [UUID: Int] = [:]
+        for index in remote.records.indices {
+            guard let id = remote.records[index].syncID else { continue }
+            let count = (occurrence[id] ?? 0) + 1
+            occurrence[id] = count
+            if remote.records[index].deletedAt != nil { continue }
+            if localIDs.contains(id) && !claimed.contains(id) {
+                claimed.insert(id)
+                continue
+            }
+            guard isStableUuid(id) else { continue }
+            let item = remote.records[index]
+            let key = recordContentKey(
+                date: item.date,
+                amount: item.amount,
+                typeRaw: item.typeRaw,
+                category: item.category,
+                subCategory: item.subCategory,
+                remark: item.remark,
+                countInBudget: item.countInBudget
+            )
+            guard var list = candidates[key] else { continue }
+            while !list.isEmpty {
+                let candidate = list.removeFirst()
+                if !claimed.contains(candidate) {
+                    claimed.insert(candidate)
+                    remote.records[index].syncID = candidate
+                    candidates[key] = list
+                    warnings.append("record: 快照项 \(id.uuidString) 与本地 \(candidate.uuidString) 内容相同，按同一条合并")
+                    break
+                }
+            }
+        }
     }
 
     private static func mergeRecords(

@@ -99,6 +99,9 @@ enum SyncIdentityMigrator {
             }
         }
 
+        // 旧版本迁移时用"字段派生"补 syncID，同一天两笔相同消费会得到同一个 ID；这里修复已存在的重复。
+        changed += repairDuplicateSyncIDs(context: context)
+
         // Existing v2 rows may already have a syncID but no origin marker.
         if let records = try? context.fetch(FetchDescriptor<RecordItem>()) {
             for item in records where item.originPlatform == nil {
@@ -146,6 +149,55 @@ enum SyncIdentityMigrator {
         if changed > 0 {
             try? context.save()
             PendingImportLog.write("sync identity migrated=\(changed)")
+        }
+        return changed
+    }
+
+    private static func repairDuplicateSyncIDs(context: ModelContext) -> Int {
+        var changed = 0
+        func repair<T: PersistentModel>(
+            _ items: [T],
+            table: String,
+            id: (T) -> UUID?,
+            setID: (T, UUID) -> Void
+        ) -> Int {
+            var count = 0
+            var seen = Set<UUID>()
+            let ordered = items.sorted {
+                String(describing: $0.persistentModelID) < String(describing: $1.persistentModelID)
+            }
+            for item in ordered {
+                guard let current = id(item) else { continue }
+                if seen.insert(current).inserted { continue }
+                let next = StableUUID.make(
+                    "\(table)|legacy-duplicate|\(String(describing: item.persistentModelID))|\(current.uuidString)"
+                )
+                setID(item, next)
+                seen.insert(next)
+                count += 1
+            }
+            return count
+        }
+        if let records = try? context.fetch(FetchDescriptor<RecordItem>()) {
+            changed += repair(records, table: "record", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let categories = try? context.fetch(FetchDescriptor<CategoryItem>()) {
+            changed += repair(categories, table: "category", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let banks = try? context.fetch(FetchDescriptor<Bank>()) {
+            changed += repair(banks, table: "bank", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let deposits = try? context.fetch(FetchDescriptor<DepositRecord>()) {
+            changed += repair(deposits, table: "deposit", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let salaries = try? context.fetch(FetchDescriptor<SalaryRecord>()) {
+            changed += repair(salaries, table: "salary", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let bonuses = try? context.fetch(FetchDescriptor<AnnualBonus>()) {
+            changed += repair(bonuses, table: "bonus", id: { $0.syncID }, setID: { $0.syncID = $1 })
+        }
+        if let budgets = try? context.fetch(FetchDescriptor<BudgetItem>()) {
+            changed += repair(budgets, table: "budget", id: { $0.syncID }, setID: { $0.syncID = $1 })
         }
         return changed
     }
