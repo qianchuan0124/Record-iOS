@@ -259,6 +259,9 @@ struct LedgerView: View {
     }
 
     private func delete(_ record: RecordItem) {
+        if let syncID = record.syncID {
+            SyncTombstoneStore.record(type: "record", syncID: syncID)
+        }
         context.delete(record)
         do {
             try context.save()

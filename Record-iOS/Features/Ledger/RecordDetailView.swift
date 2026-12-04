@@ -299,6 +299,7 @@ struct RecordDetailView: View {
         record.subCategory = subCategory
         record.remark = remark
         record.countInBudget = countInBudget
+        record.updatedAt = .now
         do {
             try context.save()
             toast.show(L10n.Toast.recordUpdated)
@@ -309,6 +310,9 @@ struct RecordDetailView: View {
     }
 
     private func delete() {
+        if let syncID = record.syncID {
+            SyncTombstoneStore.record(type: "record", syncID: syncID)
+        }
         context.delete(record)
         do {
             try context.save()

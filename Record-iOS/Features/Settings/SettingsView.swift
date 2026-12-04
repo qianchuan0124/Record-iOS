@@ -326,6 +326,8 @@ struct SettingsView: View {
             try context.delete(model: CategoryItem.self)
             try context.delete(model: Bank.self)
             try context.save()
+            SyncTombstoneStore.clear()
+            SyncV2Merge.resetBase()
 
             CategorySeed.seedIfNeeded(context, existing: [])
             BankSeed.seedIfNeeded(context, existing: [])
@@ -425,7 +427,7 @@ private struct SyncVersionPickerView: View {
     let localRecordCount: Int
     let localCounts: SyncDataCounts
     let onBackup: () -> Void
-    let onRestore: (URL) -> Void
+    let onSelect: (URL) -> Void
 
     @State private var detailInfo: SyncBackupInfo?
 
@@ -471,6 +473,12 @@ private struct SyncVersionPickerView: View {
                                                         .font(AppFont.important)
                                                         .foregroundStyle(Theme.text)
                                                         .lineLimit(1)
+                                                    Text(info.platform.displayName)
+                                                        .font(.system(size: 11, weight: .semibold))
+                                                        .foregroundStyle(Theme.text3)
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 2)
+                                                        .background(Theme.background, in: Capsule())
                                                     if info.isDesktop {
                                                         Text(L10n.Sync.desktopBadge)
                                                             .font(.system(size: 11, weight: .semibold))
@@ -496,7 +504,7 @@ private struct SyncVersionPickerView: View {
 
                                     Spacer(minLength: 6)
                                     Button {
-                                        onRestore(url)
+                                        onSelect(url)
                                         dismiss()
                                     } label: {
                                         Text(L10n.Sync.restoreToLocal)
@@ -539,6 +547,10 @@ private struct SyncVersionPickerView: View {
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
+                Text(L10n.Sync.mergeNote)
+                    .font(AppFont.small)
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 16)
                     .padding(.bottom, 32)
             }
             .background(Theme.background)
@@ -784,11 +796,15 @@ private struct SyncSettingsView: View {
     @Query private var budgets: [BudgetItem]
     @AppStorage("record.sync.folderName") private var folderName = ""
     @AppStorage("record.sync.autoBackup") private var autoBackup = false
+    @AppStorage("record.sync.autoMerge") private var autoMerge = false
     @AppStorage("record.sync.lastBackupText") private var lastBackup = ""
     @State private var showPicker = false
     @State private var showVersionPicker = false
     @State private var backups: [URL] = []
     @State private var pendingRestore: URL?
+    @State private var conflictPrompt: SyncMergeReport?
+    @State private var pendingConflictDetails: SyncMergeReport?
+    @State private var conflictReport: SyncMergeReport?
     @State private var pendingBackupAfterSheet = false
     @State private var notice: SyncNotice?
     @State private var workingText = ""
@@ -929,7 +945,8 @@ private struct SyncSettingsView: View {
                 pendingBackupAfterSheet = false
                 backup()
             } else if let url = pendingRestore, !isWorking {
-                notice = confirmNotice(for: url)
+                pendingRestore = nil
+                applyVersion(url)
             }
         }) {
             SyncVersionPickerView(
@@ -939,10 +956,39 @@ private struct SyncSettingsView: View {
                 onBackup: {
                     pendingBackupAfterSheet = true
                 },
-                onRestore: { url in
+                onSelect: { url in
                     pendingRestore = url
                 }
             )
+        }
+        .sheet(item: $conflictPrompt, onDismiss: {
+            guard let report = pendingConflictDetails else { return }
+            pendingConflictDetails = nil
+            DispatchQueue.main.async {
+                conflictReport = report
+            }
+        }) { report in
+            SyncConflictPromptView(
+                report: report,
+                onLater: {
+                    if let report = conflictPrompt {
+                        SyncV2Merge.discardPlan(report)
+                    }
+                    conflictPrompt = nil
+                },
+                onAllRemote: { applyAllRemote(report) },
+                onDetails: {
+                    pendingConflictDetails = report
+                    conflictPrompt = nil
+                }
+            )
+        }
+        .fullScreenCover(item: $conflictReport) { report in
+            SyncConflictView(report: report, onCancel: {
+                SyncV2Merge.discardPlan(report)
+            }) { choices in
+                resolveConflicts(choices, report: report)
+            }
         }
         .alert(item: $notice) { notice in
             alert(for: notice)
@@ -1038,6 +1084,13 @@ private struct SyncSettingsView: View {
                     .padding(.horizontal, 14)
                     .frame(minHeight: 52)
                     .disabled(folderName.isEmpty)
+                syncDivider
+                Toggle(L10n.Sync.autoMerge, isOn: $autoMerge)
+                    .font(AppFont.important)
+                    .tint(Theme.brand)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 52)
+                    .disabled(folderName.isEmpty)
             }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
@@ -1115,6 +1168,16 @@ private struct SyncSettingsView: View {
         }
     }
 
+    private func applyVersion(_ url: URL) {
+        let info = SyncFolderService.backupInfo(for: url)
+        if info.isMergeable {
+            merge(url)
+        } else {
+            pendingRestore = url
+            notice = confirmNotice(for: url)
+        }
+    }
+
     private func confirmNotice(for url: URL) -> SyncNotice {
         SyncNotice(
             title: L10n.Sync.confirmRestoreTitle,
@@ -1160,6 +1223,59 @@ private struct SyncSettingsView: View {
                 notice = SyncNotice(title: L10n.Sync.backupFailed, message: backupMessage(error))
             }
         }
+    }
+
+    private func merge(_ url: URL) {
+        guard !isWorking else { return }
+        workingText = L10n.Sync.merging
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            do {
+                let report = try SyncFolderService.merge(from: url, context: context)
+                backups = SyncFolderService.listBackups()
+                workingText = ""
+                if report.conflicts.isEmpty {
+                    notice = SyncNotice(title: L10n.Sync.mergeSuccess, message: mergeSummary(report))
+                } else {
+                    conflictPrompt = report
+                }
+            } catch {
+                workingText = ""
+                notice = SyncNotice(title: L10n.Sync.failed, message: restoreMessage(error))
+            }
+        }
+    }
+
+    private func applyAllRemote(_ report: SyncMergeReport) {
+        let choices = Dictionary(uniqueKeysWithValues: report.conflicts.map { ($0.id, true) })
+        resolveConflicts(choices, report: report)
+    }
+
+    private func resolveConflicts(_ choices: [UUID: Bool], report: SyncMergeReport) {
+        Task { @MainActor in
+            do {
+                _ = try SyncV2Merge.applyPlan(choices, report: report, context: context)
+                conflictReport = nil
+                backups = SyncFolderService.listBackups()
+                notice = SyncNotice(title: L10n.Sync.conflictResolved, message: mergeSummary(report, includeConflicts: false))
+            } catch {
+                SyncV2Merge.discardPlan(report)
+                notice = SyncNotice(title: L10n.Sync.failed, message: restoreMessage(error))
+            }
+        }
+    }
+
+    private func mergeSummary(_ report: SyncMergeReport, includeConflicts: Bool = true) -> String {
+        var text = L10n.Sync.mergeSummary(
+            report.insertedRecords,
+            report.updatedRecords,
+            report.deletedRecords,
+            report.insertedCategories
+        )
+        if includeConflicts, !report.conflicts.isEmpty {
+            text += "\n" + L10n.Sync.mergeConflicts(report.conflicts.count)
+        }
+        return text
     }
 
     private func restore(_ url: URL) {
@@ -1722,6 +1838,7 @@ private struct DataHandleView: View {
                     existing.colorHex = item.colorHex
                     existing.order = item.order
                     existing.isSystem = item.isSystem
+                    existing.updatedAt = .now
                 } else {
                     let bank = Bank(
                         name: item.name,
@@ -1748,6 +1865,7 @@ private struct DataHandleView: View {
                     existing.order = item.order
                     existing.isArchived = item.isArchived
                     existing.isSystem = item.isSystem
+                    existing.updatedAt = .now
                 } else {
                     let category = CategoryItem(
                         name: item.name,
@@ -2234,6 +2352,7 @@ private struct CategoryManageView: View {
         ordered.move(fromOffsets: source, toOffset: destination)
         for (index, item) in ordered.enumerated() {
             item.order = index * 100
+            item.updatedAt = .now
         }
         try? context.save()
     }
@@ -2242,6 +2361,7 @@ private struct CategoryManageView: View {
         for entry in CategorySeed.entries {
             if let existing = categories.first(where: { $0.name == entry.name && $0.parentName == entry.parent }) {
                 existing.isArchived = false
+                existing.updatedAt = .now
             } else {
                 context.insert(CategoryItem(
                     name: entry.name,
@@ -2424,13 +2544,16 @@ private struct DeleteCategoryView: View {
             for record in records where record.category == item.name || record.subCategory == item.name {
                 record.category = L10n.Common.uncategorized
                 record.subCategory = L10n.Common.uncategorized
+                record.updatedAt = .now
             }
         }
 
         item.isArchived = true
+        item.updatedAt = .now
         if item.parentName == nil {
             for child in categories where child.parentName == item.name {
                 child.isArchived = true
+                child.updatedAt = .now
             }
         }
 
@@ -2514,6 +2637,7 @@ private struct SubCategoryView: View {
         guard let offsets = pendingOffsets else { return }
         for index in offsets {
             children[index].isArchived = true
+            children[index].updatedAt = .now
         }
         pendingOffsets = nil
         do {

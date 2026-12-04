@@ -122,7 +122,9 @@ enum DesktopSnapshot {
                 icon: preset?.icon ?? String(name.prefix(1)),
                 colorHex: preset?.colorHex ?? "1B7F79",
                 order: bankOrder,
-                isSystem: isSystem
+                isSystem: isSystem,
+                syncID: SyncStableID.bank(name: name),
+                originPlatform: SyncPlatform.desktop.rawValue
             ))
             bankOrder += 1
             bankNames.insert(name)
@@ -152,14 +154,29 @@ enum DesktopSnapshot {
                 extra: previousChildNames[category] ?? []
             )
             recordCategories.insert("\(category)\u{1F}\(subCategory)")
+            let recordDate = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 2)) / 1000)
+            let recordAmount = sqlite3_column_double(stmt, 0)
+            let recordType = text(stmt, 1) == "收入" ? RecordType.income : RecordType.expense
+            let recordRemark = text(stmt, 5)
+            let recordCountInBudget = sqlite3_column_int(stmt, 6) != 0
             context.insert(RecordItem(
-                date: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 2)) / 1000),
-                amount: sqlite3_column_double(stmt, 0),
-                type: text(stmt, 1) == "收入" ? .income : .expense,
+                date: recordDate,
+                amount: recordAmount,
+                type: recordType,
                 category: category,
                 subCategory: subCategory,
-                remark: text(stmt, 5),
-                countInBudget: sqlite3_column_int(stmt, 6) != 0
+                remark: recordRemark,
+                countInBudget: recordCountInBudget,
+                syncID: SyncStableID.record(
+                    date: recordDate,
+                    amount: recordAmount,
+                    typeRaw: recordType.rawValue,
+                    category: category,
+                    subCategory: subCategory,
+                    remark: recordRemark,
+                    countInBudget: recordCountInBudget
+                ),
+                originPlatform: SyncPlatform.desktop.rawValue
             ))
         }
 
@@ -177,39 +194,78 @@ enum DesktopSnapshot {
             try rows(db, sql) { stmt in
                 let name = bankName(joined: text(stmt, 6), key: text(stmt, 7), bankId: sqlite3_column_int64(stmt, 8), banks: banks)
                 insertBankIfNeeded(name)
+                let startDate = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000)
+                let amount = sqlite3_column_double(stmt, 1)
+                let years = sqlite3_column_double(stmt, 2)
+                let rate = sqlite3_column_double(stmt, 3)
+                let interest = sqlite3_column_double(stmt, 4)
+                let order = Int(sqlite3_column_int64(stmt, 5))
                 context.insert(DepositRecord(
                     bankName: name,
-                    amount: sqlite3_column_double(stmt, 1),
-                    startDate: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000),
-                    years: sqlite3_column_double(stmt, 2),
-                    rate: sqlite3_column_double(stmt, 3),
-                    interest: sqlite3_column_double(stmt, 4),
-                    order: Int(sqlite3_column_int64(stmt, 5))
+                    amount: amount,
+                    startDate: startDate,
+                    years: years,
+                    rate: rate,
+                    interest: interest,
+                    order: order,
+                    syncID: SyncStableID.deposit(
+                        bankName: name,
+                        amount: amount,
+                        startDate: startDate,
+                        years: years,
+                        rate: rate,
+                        interest: interest,
+                        order: order
+                    ),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
             }
         }
 
         if tableExists(db, "salary_record") {
             try rows(db, "SELECT date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate FROM salary_record WHERE isDeleted = 0") { stmt in
+                let date = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000)
+                let baseSalary = sqlite3_column_double(stmt, 1)
+                let overtimePay = sqlite3_column_double(stmt, 2)
+                let oneTimeBonus = sqlite3_column_double(stmt, 3)
+                let socialInsurance = sqlite3_column_double(stmt, 4)
+                let tax = sqlite3_column_double(stmt, 5)
+                let taxRate = sqlite3_column_double(stmt, 6)
                 context.insert(SalaryRecord(
-                    date: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000),
-                    baseSalary: sqlite3_column_double(stmt, 1),
-                    overtimePay: sqlite3_column_double(stmt, 2),
-                    oneTimeBonus: sqlite3_column_double(stmt, 3),
-                    socialInsurance: sqlite3_column_double(stmt, 4),
-                    tax: sqlite3_column_double(stmt, 5),
-                    taxRate: sqlite3_column_double(stmt, 6)
+                    date: date,
+                    baseSalary: baseSalary,
+                    overtimePay: overtimePay,
+                    oneTimeBonus: oneTimeBonus,
+                    socialInsurance: socialInsurance,
+                    tax: tax,
+                    taxRate: taxRate,
+                    syncID: SyncStableID.salary(
+                        date: date,
+                        baseSalary: baseSalary,
+                        overtimePay: overtimePay,
+                        oneTimeBonus: oneTimeBonus,
+                        socialInsurance: socialInsurance,
+                        tax: tax,
+                        taxRate: taxRate
+                    ),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
             }
         }
 
         if tableExists(db, "annual_bonus") {
             try rows(db, "SELECT date, bonus, tax, taxRate FROM annual_bonus WHERE isDeleted = 0") { stmt in
+                let date = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000)
+                let bonus = sqlite3_column_double(stmt, 1)
+                let tax = sqlite3_column_double(stmt, 2)
+                let taxRate = sqlite3_column_double(stmt, 3)
                 context.insert(AnnualBonus(
-                    date: Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000),
-                    bonus: sqlite3_column_double(stmt, 1),
-                    tax: sqlite3_column_double(stmt, 2),
-                    taxRate: sqlite3_column_double(stmt, 3)
+                    date: date,
+                    bonus: bonus,
+                    tax: tax,
+                    taxRate: taxRate,
+                    syncID: SyncStableID.bonus(date: date, bonus: bonus, tax: tax, taxRate: taxRate),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
             }
         }
@@ -218,7 +274,13 @@ enum DesktopSnapshot {
             try rows(db, "SELECT name, amount FROM budget_item WHERE isDeleted = 0") { stmt in
                 let name = text(stmt, 0)
                 guard !name.isEmpty else { return }
-                context.insert(BudgetItem(name: name, amount: sqlite3_column_double(stmt, 1)))
+                let amount = sqlite3_column_double(stmt, 1)
+                context.insert(BudgetItem(
+                    name: name,
+                    amount: amount,
+                    syncID: SyncStableID.budget(name: name, amount: amount),
+                    originPlatform: SyncPlatform.desktop.rawValue
+                ))
             }
         }
 
@@ -249,6 +311,7 @@ enum DesktopSnapshot {
         try context.save()
         _ = CategoryRepair.run(context: context)
         _ = CategoryRepair.repairCorruptedRemarks(context: context)
+        _ = SyncIdentityMigrator.migrate(context: context)
         try context.save()
     }
 
@@ -268,7 +331,9 @@ enum DesktopSnapshot {
                     icon: CategoryPalette.icon(name),
                     colorHex: CategoryPalette.hex(name),
                     order: index * 100,
-                    isSystem: true
+                    isSystem: true,
+                    syncID: SyncStableID.category(name: name, parent: nil),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
                 for (childIndex, child) in (root.children ?? []).enumerated() {
                     let rawChildName = child.label ?? child.value ?? ""
@@ -280,14 +345,16 @@ enum DesktopSnapshot {
                         colorHex: CategoryPalette.hex(childName),
                         order: index * 100 + childIndex + 1,
                         parentName: name,
-                        isSystem: true
+                        isSystem: true,
+                        syncID: SyncStableID.category(name: childName, parent: name),
+                        originPlatform: SyncPlatform.desktop.rawValue
                     ))
                 }
             }
         }
 
         if !imported {
-            CategorySeed.seedIfNeeded(context, existing: [])
+            CategorySeed.seedIfNeeded(context, existing: [], originPlatform: SyncPlatform.desktop.rawValue)
         }
 
         let existing = try context.fetch(FetchDescriptor<CategoryItem>())
@@ -304,7 +371,9 @@ enum DesktopSnapshot {
                     name: category,
                     icon: CategoryPalette.icon(category),
                     colorHex: CategoryPalette.hex(category),
-                    order: order
+                    order: order,
+                    syncID: SyncStableID.category(name: category, parent: nil),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
                 topLevel.insert(category)
                 order += 1
@@ -319,7 +388,9 @@ enum DesktopSnapshot {
                     icon: CategoryPalette.icon(subCategory),
                     colorHex: CategoryPalette.hex(subCategory),
                     order: order,
-                    parentName: category
+                    parentName: category,
+                    syncID: SyncStableID.category(name: subCategory, parent: category),
+                    originPlatform: SyncPlatform.desktop.rawValue
                 ))
                 children.insert(pair)
                 order += 1

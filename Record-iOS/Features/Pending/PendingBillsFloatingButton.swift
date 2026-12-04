@@ -91,11 +91,7 @@ struct PendingBillsFloatingButton: View {
             )
             .onTapGesture {
                 guard !isAnalyzing else { return }
-                if savedCollapsed {
-                    expand()
-                } else {
-                    onOpen()
-                }
+                onOpen()
             }
             .accessibilityLabel(isAnalyzing ? L10n.Pending.analyzing : L10n.Pending.count(count))
     }
@@ -168,23 +164,6 @@ struct PendingBillsFloatingButton: View {
             withAnimation(.easeInOut(duration: 0.22)) {
                 visualCenter = clamp(clamped, width: expandedWidth)
             }
-        }
-    }
-
-    private func expand() {
-        let target = clamp(
-            CGPoint(
-                x: edge == .left
-                    ? edgeInset + expandedWidth / 2
-                    : containerSize.width - edgeInset - expandedWidth / 2,
-                y: resolvedY
-            ),
-            width: expandedWidth
-        )
-        withAnimation(.easeInOut(duration: 0.22)) {
-            savedCollapsed = false
-            savedX = target.x
-            visualCenter = target
         }
     }
 

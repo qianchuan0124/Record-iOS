@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1001",
+      "date": "2026-12-04T08:45:00+08:00",
+      "amount": 32.5,
+      "typeRaw": "expense",
+      "category": "餐饮",
+      "subCategory": "早餐",
+      "remark": "公司楼下包子豆浆",
+      "createdAt": "2026-12-04T08:46:00+08:00",
+      "updatedAt": "2026-12-04T08:46:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1002",
+      "date": "2026-12-03T19:20:00+08:00",
+      "amount": 268.0,
+      "typeRaw": "expense",
+      "category": "日用品",
+      "subCategory": "日用",
+      "remark": "洗衣液、纸巾",
+      "createdAt": "2026-12-03T19:22:00+08:00",
+      "updatedAt": "2026-12-03T19:22:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1003",
+      "date": "2026-12-02T10:00:00+08:00",
+      "amount": 500.0,
+      "typeRaw": "income",
+      "category": "其他",
+      "subCategory": "红包",
+      "remark": "朋友转账",
+      "createdAt": "2026-12-02T10:02:00+08:00",
+      "updatedAt": "2026-12-02T10:02:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1004",
+      "date": "2026-12-02T12:15:00+08:00",
+      "amount": 56.0,
+      "typeRaw": "expense",
+      "category": "交通",
+      "subCategory": "打车",
+      "remark": "加班打车回家",
+      "createdAt": "2026-12-02T12:17:00+08:00",
+      "updatedAt": "2026-12-02T12:17:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1005",
+      "date": "2026-12-01T09:05:00+08:00",
+      "amount": 1280.0,
+      "typeRaw": "expense",
+      "category": "住房",
+      "subCategory": "房租",
+      "remark": "12月房租",
+      "createdAt": "2026-12-01T09:07:00+08:00",
+      "updatedAt": "2026-12-01T09:07:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1006",
+      "date": "2026-11-30T21:30:00+08:00",
+      "amount": 45.9,
+      "typeRaw": "expense",
+      "category": "餐饮",
+      "subCategory": "晚餐",
+      "remark": "外卖",
+      "createdAt": "2026-11-30T21:32:00+08:00",
+      "updatedAt": "2026-11-30T21:32:00+08:00"
+    },
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1007",
+      "date": "2026-11-29T14:10:00+08:00",
+      "amount": 89.0,
+      "typeRaw": "expense",
+      "category": "娱乐",
+      "subCategory": "电影",
+      "remark": "周末电影票",
+      "createdAt": "2026-11-29T14:12:00+08:00",
+      "updatedAt": "2026-11-29T14:12:00+08:00"
+    }
+  ],
+  "tombstones": [
+    {
+      "id": "6F6D3A31-7C0F-4A4E-9C35-1C3D0B2A1099",
+      "deletedAt": "2026-12-04T08:00:00+08:00"
+    }
+  ]
+}

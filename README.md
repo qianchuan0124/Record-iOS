@@ -116,6 +116,7 @@ xcodebuild \
 ```text
 <用户选择的目录>/记账清单/
 ├── record-backup-20261126_143000.json
+├── record-state-<deviceID>.json
 ├── record-pending-bills.json
 ├── record-merchant-categories.json
 ├── record-scene-profiles.json
@@ -127,19 +128,22 @@ xcodebuild \
 ```
 
 - `record-backup-*.json`：移动端 JSON 版本快照，包含账单、预算、工资、年终奖、存款、分类、手动银行、预算/工资配置、用户场景策略和场景样本。
+- `record-state-<deviceID>.json`：每台设备固定状态文件，随备份更新，不参与版本裁剪；同步页显示为“最新状态”。
+- 快照包含来源平台信息；同步列表和冲突选择会显示 iOS/Mac 来源。
 - `record-pending-bills.json`：待确认账单同步文件，不是版本快照；当前新流程不再新增 pending 条目，仅兼容旧数据，可能为空。
 - `record-merchant-categories.json`：商户分类学习规则同步文件，不是版本快照。
 - `record-scene-profiles.json`：用户自建场景策略同步文件，不是版本快照；公共远端策略不上传。
 - `record-scene-profile-samples.json`：场景识别样本同步文件，不是版本快照。
 - `record-scene-records.json`：未处理场景识别记录元数据同步文件，不是版本快照；只同步未处理记录，不传图片/录屏媒体，已处理记录只留本机。
 - 固定名字同步文件是“变更即写、冷启动/回前台读取合并”，不是实时文件监听；版本恢复不会覆盖它们。场景识别记录按 `id` 整条 LWW 合并，删除用 tombstone（90 天），本地只留 10 条，超限会同步删除；媒体不传。
+- 设置页可开启“自动合并”：回到前台读取其他设备最新状态文件并合并；有冲突会弹出逐字段选择。
 - 场景识别媒体 `scene-recognition-media/` 只在本机，不进入同步目录。
 - `record_*.db`：桌面版 SQLite 快照，恢复时保留本机内置银行，导入桌面端自定义银行。
 - `latest.json`：桌面端版本提示，移动端不读取。
-- 不使用 CloudKit / OneDrive SDK；依赖系统文件同步。版本快照不做条目级冲突合并，固定名字同步文件按 `updatedAt` / tombstone 合并，但没有实时文件监听。
+- 不使用 CloudKit / OneDrive SDK；依赖系统文件同步。v2 版本快照支持按稳定 ID 合并，账单按字段三方合并；固定名字同步文件按 `updatedAt` / tombstone 合并，但没有实时文件监听。
 - 恢复前建议先手动备份；恢复本身不会自动生成恢复前快照。
 
-协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)；v2 可合并同步（稳定 ID、墓碑、字段级冲突）见协议第 16 节，待实现。
+协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)；v2 已支持全实体字段级合并和逐字段冲突选择，分类删除墓碑和桌面端 v2 仍待补齐。
 
 ### Excel 导入导出
 

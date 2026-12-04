@@ -164,6 +164,7 @@ struct BankManageView: View {
     private func persistOrder() -> Bool {
         for (index, bank) in orderedBanks.enumerated() where bank.order != index {
             bank.order = index
+            bank.updatedAt = .now
         }
         do {
             try context.save()
@@ -174,6 +175,9 @@ struct BankManageView: View {
     }
 
     private func delete(_ bank: Bank) {
+        if let syncID = bank.syncID {
+            SyncTombstoneStore.record(type: "bank", syncID: syncID)
+        }
         context.delete(bank)
         do {
             try context.save()

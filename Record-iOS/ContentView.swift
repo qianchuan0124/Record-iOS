@@ -52,6 +52,7 @@ struct ContentView: View {
     @State private var showEditor = false
     @State private var showMediaPicker = false
     @State private var selectedMediaItems: [PhotosPickerItem] = []
+    @State private var autoSync = AutoSyncCoordinator.shared
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
     @State private var showRecalcAlert = false
     @State private var pendingScenePresentation: PendingScenePresentation?
@@ -136,6 +137,16 @@ struct ContentView: View {
             matching: .any(of: [.images, .videos]),
             photoLibrary: .shared()
         )
+        .fullScreenCover(item: Binding(
+            get: { autoSync.pendingConflict },
+            set: { autoSync.pendingConflict = $0 }
+        )) { report in
+            SyncConflictView(report: report, onCancel: {
+                autoSync.cancel(context: context, report: report)
+            }) { choices in
+                autoSync.resolve(choices, report: report, context: context)
+            }
+        }
         .onChange(of: selectedMediaItems) { _, items in
             guard let item = items.first else { return }
             selectedMediaItems = []
@@ -194,7 +205,10 @@ struct ContentView: View {
                 prunePendingDuplicates()
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(2))
-                    SyncFolderService.autoBackupIfNeeded(context: context)
+                    if !SyncV2Merge.hasStagedMerge {
+                        SyncFolderService.autoBackupIfNeeded(context: context)
+                    }
+                    await autoSync.syncIfNeeded(context: context)
                 }
                 PendingImportLog.write("scene active import=\(appRouter.importRequest != nil)")
                 presentImportRequest()
@@ -227,6 +241,7 @@ struct ContentView: View {
             if didRepairText {
                 try? context.save()
             }
+            _ = SyncIdentityMigrator.migrate(context: context)
             BankSeed.seedIfNeeded(context, existing: initialBanks)
             var currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? initialBanks
             BankSeed.repairDefaultBanksIfNeeded(context, existing: currentBanks)
@@ -255,6 +270,40 @@ struct ContentView: View {
             }
             #endif
 
+            #if DEBUG
+            if CommandLine.arguments.contains("-testEnableAutoMerge") {
+                UserDefaults.standard.set(true, forKey: "record.sync.autoMerge")
+            }
+            if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                if CommandLine.arguments.contains("-testSyncFolder") {
+                    try? SyncFolderService.saveFolder(documents)
+                    PendingImportLog.write("test sync folder=ready")
+                }
+                if CommandLine.arguments.contains("-testSyncBackup") {
+                    try? SyncFolderService.saveFolder(documents)
+                    if let url = try? SyncFolderService.writeBackup(context: context) {
+                        PendingImportLog.write("test sync backup=\(url.lastPathComponent)")
+                    }
+                }
+                if CommandLine.arguments.contains("-testSyncMerge"),
+                   let url = SyncFolderService.listBackups().first {
+                    try? SyncFolderService.saveFolder(documents)
+                    if let report = try? SyncFolderService.merge(from: url, context: context) {
+                        PendingImportLog.write("test sync merge inserted=\(report.insertedRecords) updated=\(report.updatedRecords) conflicts=\(report.conflicts.count)")
+                    }
+                }
+                if CommandLine.arguments.contains("-testSyncMergeResolve"),
+                   let url = SyncFolderService.listBackups().first {
+                    try? SyncFolderService.saveFolder(documents)
+                    if let report = try? SyncFolderService.merge(from: url, context: context) {
+                        let choices = Dictionary(uniqueKeysWithValues: report.conflicts.map { ($0.id, true) })
+                        let applied = (try? SyncV2Merge.applyPlan(choices, report: report, context: context)) ?? 0
+                        PendingImportLog.write("test sync merge conflicts=\(report.conflicts.count) applied=\(applied)")
+                    }
+                }
+            }
+            #endif
+
             let descriptor = FetchDescriptor<SalaryRecord>(sortBy: [SortDescriptor(\.date)])
             if let salaries = try? context.fetch(descriptor) {
                 let mode = PayrollPreferences.load().salaryTaxMonthMode
@@ -274,6 +323,11 @@ struct ContentView: View {
                     recalcAdjustments = adjustments
                     showRecalcAlert = true
                 }
+            }
+
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                await autoSync.syncIfNeeded(context: context)
             }
         }
     }

@@ -445,6 +445,7 @@ struct AssetsView: View {
     private func persistDepositOrder() -> Bool {
         for (index, item) in orderedDeposits.enumerated() where item.order != index {
             item.order = index
+            item.updatedAt = .now
         }
         do {
             try context.save()
@@ -993,6 +994,15 @@ struct AssetsView: View {
 
     private func delete<T: PersistentModel>(_ item: T, message: String) {
         let recalculateSalaries = item is SalaryRecord
+        if let deposit = item as? DepositRecord, let syncID = deposit.syncID {
+            SyncTombstoneStore.record(type: "deposit", syncID: syncID)
+        } else if let salary = item as? SalaryRecord, let syncID = salary.syncID {
+            SyncTombstoneStore.record(type: "salary", syncID: syncID)
+        } else if let bonus = item as? AnnualBonus, let syncID = bonus.syncID {
+            SyncTombstoneStore.record(type: "bonus", syncID: syncID)
+        } else if let budget = item as? BudgetItem, let syncID = budget.syncID {
+            SyncTombstoneStore.record(type: "budget", syncID: syncID)
+        }
         context.delete(item)
         do {
             try context.save()
@@ -1467,6 +1477,7 @@ private struct DepositEditorView: View {
             editing.years = years
             editing.rate = r
             editing.interest = interest
+            editing.updatedAt = .now
         } else {
             context.insert(DepositRecord(bankName: bankName, amount: value, startDate: startDate, years: years, rate: r, interest: interest, order: (deposits.map(\.order).max() ?? -1) + 1))
         }
@@ -1856,6 +1867,7 @@ private struct SalaryEditorView: View {
             editing.socialInsurance = Double(social) ?? 0
             editing.taxRate = result.taxRate
             editing.tax = result.tax
+            editing.updatedAt = .now
         } else {
             context.insert(SalaryRecord(
                 date: date,
@@ -2057,6 +2069,7 @@ private struct BonusEditorView: View {
             editing.bonus = Double(bonus) ?? 0
             editing.taxRate = taxRate
             editing.tax = tax
+            editing.updatedAt = .now
         } else {
             context.insert(AnnualBonus(date: date, bonus: Double(bonus) ?? 0, tax: tax, taxRate: taxRate))
         }
@@ -2239,6 +2252,7 @@ private struct BudgetEditorView: View {
         if let editing {
             editing.name = name.trimmingCharacters(in: .whitespaces)
             editing.amount = value
+            editing.updatedAt = .now
         } else {
             context.insert(BudgetItem(name: name.trimmingCharacters(in: .whitespaces), amount: value))
         }

@@ -28,8 +28,11 @@ struct SyncBackupInfo: Identifiable {
     let payroll: Int
     let budgets: Int
     let byteSize: Int
+    let schemaVersion: Int
+    let platform: SyncPlatform
 
     var id: URL { url }
+    var isMergeable: Bool { schemaVersion >= 2 }
 
     var counts: SyncDataCounts {
         SyncDataCounts(records: records, deposits: deposits, payroll: payroll, budgets: budgets)
@@ -59,6 +62,7 @@ enum SyncFolderService {
     static let lastBackupTextKey = "record.sync.lastBackupText"
 
     private static let prefix = "record-backup-"
+    private static let statePrefix = "record-state-"
 
     private static var bookmarkFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -132,6 +136,9 @@ enum SyncFolderService {
             return "\(L10n.Sync.desktopBadge) · \(desktopDateText(url))"
         }
         let name = url.deletingPathExtension().lastPathComponent
+        if name.hasPrefix(statePrefix) {
+            return L10n.Sync.latestState
+        }
         return name.replacingOccurrences(of: "record-backup-", with: "")
     }
 
@@ -159,10 +166,20 @@ enum SyncFolderService {
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
 
         let data = try SyncSnapshot.makeData(context: context)
+        let stateURL = folder.appendingPathComponent("\(statePrefix)\(SyncDeviceIdentity.current).json")
+        try data.write(to: stateURL, options: .atomic)
+
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let url = folder.appendingPathComponent("\(prefix)\(formatter.string(from: Date())).json")
+        let stamp = formatter.string(from: Date())
+        let deviceSuffix = SyncDeviceIdentity.current
+        var url = folder.appendingPathComponent("\(prefix)\(stamp)-\(deviceSuffix).json")
+        var index = 1
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = folder.appendingPathComponent("\(prefix)\(stamp)-\(deviceSuffix)-\(index).json")
+            index += 1
+        }
         try data.write(to: url, options: .atomic)
 
         let display = DateFormatter()
@@ -177,6 +194,18 @@ enum SyncFolderService {
 
     static func listBackups() -> [URL] {
         (try? loadBackups()) ?? []
+    }
+
+    static func peerStates() -> [URL] {
+        let own = SyncDeviceIdentity.current
+        return listBackups().filter { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix(statePrefix) && !name.contains(own)
+        }
+    }
+
+    static func latestPeerState() -> URL? {
+        peerStates().first
     }
 
     static func backupInfo(for url: URL) -> SyncBackupInfo {
@@ -195,7 +224,9 @@ enum SyncFolderService {
                 deposits: info?.deposits ?? 0,
                 payroll: (info?.salaries ?? 0) + (info?.bonuses ?? 0),
                 budgets: info?.budgets ?? 0,
-                byteSize: size
+                byteSize: size,
+                schemaVersion: 0,
+                platform: .desktop
             )
         }
 
@@ -210,11 +241,15 @@ enum SyncFolderService {
                 deposits: 0,
                 payroll: 0,
                 budgets: 0,
-                byteSize: size
+                byteSize: size,
+                schemaVersion: 0,
+                platform: .desktop
             )
         }
 
         let device = (object["device"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? L10n.Sync.iosSource
+        let platform = SyncPlatform(rawValue: object["platform"] as? String ?? "") ?? .ios
+        let isDesktop = platform == .desktop
         let createdAt: Date = {
             if let raw = object["createdAt"] as? String,
                let date = ISO8601DateFormatter().date(from: raw) {
@@ -227,12 +262,14 @@ enum SyncFolderService {
             url: url,
             createdAt: createdAt,
             deviceName: device,
-            isDesktop: false,
+            isDesktop: isDesktop,
             records: (object["records"] as? [Any])?.count ?? 0,
             deposits: (object["deposits"] as? [Any])?.count ?? 0,
             payroll: ((object["salaries"] as? [Any])?.count ?? 0) + ((object["bonuses"] as? [Any])?.count ?? 0),
             budgets: (object["budgets"] as? [Any])?.count ?? 0,
-            byteSize: size
+            byteSize: size,
+            schemaVersion: (object["schemaVersion"] as? Int) ?? 1,
+            platform: platform
         )
     }
 
@@ -278,7 +315,7 @@ enum SyncFolderService {
         return listed
             .filter { url in
                 let name = url.lastPathComponent
-                let isIOSSnapshot = name.hasPrefix(prefix) && url.pathExtension.lowercased() == "json"
+                let isIOSSnapshot = (name.hasPrefix(prefix) || name.hasPrefix(statePrefix)) && url.pathExtension.lowercased() == "json"
                 let isDesktopSnapshot = name.hasPrefix("record_") && url.pathExtension.lowercased() == "db"
                 return isIOSSnapshot || isDesktopSnapshot
             }
@@ -287,6 +324,21 @@ enum SyncFolderService {
                 let r = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 return l > r
             }
+    }
+
+    @MainActor
+    static func merge(
+        from url: URL,
+        context: ModelContext,
+        backupBefore: Bool = true
+    ) throws -> SyncMergeReport {
+        if backupBefore {
+            try backupBeforeSync(context: context)
+        }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        return try SyncV2Merge.merge(data: data, context: context)
     }
 
     @MainActor
@@ -301,6 +353,16 @@ enum SyncFolderService {
 
         let data = try Data(contentsOf: url)
         try SyncSnapshot.restore(data: data, context: context)
+    }
+
+    static func backupBeforeSync(context: ModelContext) throws {
+        do {
+            _ = try writeBackup(context: context)
+        } catch let error as SyncError {
+            throw error
+        } catch {
+            throw SyncError.backupFailed
+        }
     }
 
     static func autoBackupIfNeeded(context: ModelContext) {
@@ -336,18 +398,25 @@ enum SyncError: LocalizedError {
     case noFolder
     case folderAccessDenied
     case invalidDesktopBackup
+    case notMergeable
+    case backupFailed
 
     var errorDescription: String? {
         switch self {
         case .noFolder: L10n.Sync.noFolder
         case .folderAccessDenied: L10n.Sync.accessLost
         case .invalidDesktopBackup: L10n.Sync.invalidDesktop
+        case .notMergeable: L10n.Sync.badBackup
+        case .backupFailed: L10n.Sync.backupFailedMessage
         }
     }
 }
 
-private enum SyncSnapshot {
+enum SyncSnapshot {
     struct Payload: Codable {
+        var schemaVersion: Int?
+        var deviceID: String?
+        var platform: String?
         var createdAt: Date
         var device: String
         var hardware: HardwareInfo?
@@ -362,9 +431,14 @@ private enum SyncSnapshot {
         var payrollSettings: PayrollSettingsDTO?
         var sceneProfiles: [SceneRecognitionProfile]?
         var sceneSamples: [String: SceneStoredSample]?
+        var tombstones: [TombstoneDTO]?
     }
 
     struct RecordDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var date: Date
         var amount: Double
         var typeRaw: String
@@ -375,6 +449,10 @@ private enum SyncSnapshot {
     }
 
     struct CategoryDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var name: String
         var icon: String
         var colorHex: String
@@ -385,6 +463,10 @@ private enum SyncSnapshot {
     }
 
     struct BankDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var name: String
         var icon: String
         var colorHex: String
@@ -392,6 +474,10 @@ private enum SyncSnapshot {
     }
 
     struct DepositDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var bankName: String
         var amount: Double
         var startDate: Date
@@ -402,6 +488,10 @@ private enum SyncSnapshot {
     }
 
     struct SalaryDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var date: Date
         var baseSalary: Double
         var overtimePay: Double
@@ -412,6 +502,10 @@ private enum SyncSnapshot {
     }
 
     struct BonusDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var date: Date
         var bonus: Double
         var tax: Double
@@ -419,8 +513,18 @@ private enum SyncSnapshot {
     }
 
     struct BudgetDTO: Codable {
+        var syncID: UUID?
+        var updatedAt: Date?
+        var deletedAt: Date?
+        var originPlatform: String?
         var name: String
         var amount: Double
+    }
+
+    struct TombstoneDTO: Codable {
+        var type: String
+        var syncID: UUID
+        var deletedAt: Date
     }
 
     struct BudgetSettingsDTO: Codable {
@@ -437,29 +541,55 @@ private enum SyncSnapshot {
     @MainActor
     static func makeData(context: ModelContext) throws -> Data {
         let payload = Payload(
+            schemaVersion: 2,
+            deviceID: SyncDeviceIdentity.current,
+            platform: SyncPlatform.ios.rawValue,
             createdAt: Date(),
             device: UIDeviceName.current,
             hardware: DeviceHardware.current,
             records: try context.fetch(FetchDescriptor<RecordItem>()).map {
-                RecordDTO(date: $0.date, amount: $0.amount, typeRaw: $0.typeRaw, category: $0.category, subCategory: $0.subCategory, remark: $0.remark, countInBudget: $0.countInBudget)
+                RecordDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                          originPlatform: $0.originPlatform,
+                          date: $0.date, amount: $0.amount, typeRaw: $0.typeRaw,
+                          category: $0.category, subCategory: $0.subCategory,
+                          remark: $0.remark, countInBudget: $0.countInBudget)
             },
             categories: try context.fetch(FetchDescriptor<CategoryItem>()).map {
-                CategoryDTO(name: $0.name, icon: $0.icon, colorHex: $0.colorHex, order: $0.order, parentName: $0.parentName, isArchived: $0.isArchived, isSystem: $0.isSystem)
+                CategoryDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                            originPlatform: $0.originPlatform,
+                            name: $0.name, icon: $0.icon, colorHex: $0.colorHex,
+                            order: $0.order, parentName: $0.parentName,
+                            isArchived: $0.isArchived, isSystem: $0.isSystem)
             },
             customBanks: try context.fetch(FetchDescriptor<Bank>())
                 .filter { !$0.isSystem }
-                .map { BankDTO(name: $0.name, icon: $0.icon, colorHex: $0.colorHex, order: $0.order) },
+                .map {
+                    BankDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                            originPlatform: $0.originPlatform,
+                            name: $0.name, icon: $0.icon, colorHex: $0.colorHex, order: $0.order)
+                },
             deposits: try context.fetch(FetchDescriptor<DepositRecord>()).map {
-                DepositDTO(bankName: $0.bankName, amount: $0.amount, startDate: $0.startDate, years: $0.years, rate: $0.rate, interest: $0.interest, order: $0.order)
+                DepositDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                           originPlatform: $0.originPlatform,
+                           bankName: $0.bankName, amount: $0.amount, startDate: $0.startDate,
+                           years: $0.years, rate: $0.rate, interest: $0.interest, order: $0.order)
             },
             salaries: try context.fetch(FetchDescriptor<SalaryRecord>()).map {
-                SalaryDTO(date: $0.date, baseSalary: $0.baseSalary, overtimePay: $0.overtimePay, oneTimeBonus: $0.oneTimeBonus, socialInsurance: $0.socialInsurance, tax: $0.tax, taxRate: $0.taxRate)
+                SalaryDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                          originPlatform: $0.originPlatform,
+                          date: $0.date, baseSalary: $0.baseSalary, overtimePay: $0.overtimePay,
+                          oneTimeBonus: $0.oneTimeBonus, socialInsurance: $0.socialInsurance,
+                          tax: $0.tax, taxRate: $0.taxRate)
             },
             bonuses: try context.fetch(FetchDescriptor<AnnualBonus>()).map {
-                BonusDTO(date: $0.date, bonus: $0.bonus, tax: $0.tax, taxRate: $0.taxRate)
+                BonusDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                         originPlatform: $0.originPlatform,
+                         date: $0.date, bonus: $0.bonus, tax: $0.tax, taxRate: $0.taxRate)
             },
             budgets: try context.fetch(FetchDescriptor<BudgetItem>()).map {
-                BudgetDTO(name: $0.name, amount: $0.amount)
+                BudgetDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                          originPlatform: $0.originPlatform,
+                          name: $0.name, amount: $0.amount)
             },
             budgetSettings: {
                 let value = BudgetPreferences.load()
@@ -475,7 +605,8 @@ private enum SyncSnapshot {
                 return PayrollSettingsDTO(salaryTaxMonthMode: value.salaryTaxMonthMode.rawValue)
             }(),
             sceneProfiles: SceneProfileStore.shared.userSnapshot(),
-            sceneSamples: SceneProfileSampleStore.shared.snapshot()
+            sceneSamples: SceneProfileSampleStore.shared.snapshot(),
+            tombstones: SyncTombstoneStore.all()
         )
 
         let encoder = JSONEncoder()
@@ -485,11 +616,31 @@ private enum SyncSnapshot {
     }
 
     @MainActor
-    static func restore(data: Data, context: ModelContext) throws {
+    static func restore(
+        data: Data,
+        context: ModelContext,
+        clearSyncState: Bool = true,
+        applyPreferences: Bool = true,
+        applySceneData: Bool = true,
+        repair: Bool = true,
+        preserveCreatedAt: Bool = false
+    ) throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let payload = try decoder.decode(Payload.self, from: data)
+        var existingCreatedAt: [UUID: Date] = [:]
+        if preserveCreatedAt {
+            for record in try context.fetch(FetchDescriptor<RecordItem>()) {
+                if let syncID = record.syncID {
+                    existingCreatedAt[syncID] = record.createdAt
+                }
+            }
+        }
 
+        if clearSyncState {
+            SyncTombstoneStore.clear()
+            SyncV2Merge.resetBase()
+        }
         for item in try context.fetch(FetchDescriptor<RecordItem>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<CategoryItem>()) { context.delete(item) }
         if payload.customBanks != nil {
@@ -503,10 +654,47 @@ private enum SyncSnapshot {
         for item in try context.fetch(FetchDescriptor<BudgetItem>()) { context.delete(item) }
 
         for item in payload.records {
-            context.insert(RecordItem(date: item.date, amount: item.amount, type: RecordType(rawValue: item.typeRaw) ?? .expense, category: item.category, subCategory: item.subCategory, remark: item.remark, countInBudget: item.countInBudget))
+            let syncID = item.syncID ?? SyncStableID.record(
+                date: item.date,
+                amount: item.amount,
+                typeRaw: item.typeRaw,
+                category: item.category,
+                subCategory: item.subCategory,
+                remark: item.remark,
+                countInBudget: item.countInBudget
+            )
+            let record = RecordItem(
+                date: item.date,
+                amount: item.amount,
+                type: RecordType(rawValue: item.typeRaw) ?? .expense,
+                category: item.category,
+                subCategory: item.subCategory,
+                remark: item.remark,
+                countInBudget: item.countInBudget,
+                syncID: syncID,
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            )
+            if let createdAt = existingCreatedAt[syncID] {
+                record.createdAt = createdAt
+            }
+            context.insert(record)
         }
         for item in payload.categories {
-            context.insert(CategoryItem(name: item.name, icon: item.icon, colorHex: item.colorHex, order: item.order, parentName: item.parentName, isArchived: item.isArchived, isSystem: item.isSystem))
+            context.insert(CategoryItem(
+                name: item.name,
+                icon: item.icon,
+                colorHex: item.colorHex,
+                order: item.order,
+                parentName: item.parentName,
+                isArchived: item.isArchived,
+                isSystem: item.isSystem,
+                syncID: item.syncID ?? SyncStableID.category(name: item.name, parent: item.parentName),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            ))
         }
         for item in payload.customBanks ?? [] {
             context.insert(Bank(
@@ -514,23 +702,88 @@ private enum SyncSnapshot {
                 icon: item.icon,
                 colorHex: item.colorHex,
                 order: item.order,
-                isSystem: false
+                isSystem: false,
+                syncID: item.syncID ?? SyncStableID.bank(name: item.name),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
             ))
         }
         for item in payload.deposits {
-            context.insert(DepositRecord(bankName: item.bankName, amount: item.amount, startDate: item.startDate, years: item.years, rate: item.rate, interest: item.interest, order: item.order))
+            context.insert(DepositRecord(
+                bankName: item.bankName,
+                amount: item.amount,
+                startDate: item.startDate,
+                years: item.years,
+                rate: item.rate,
+                interest: item.interest,
+                order: item.order,
+                syncID: item.syncID ?? SyncStableID.deposit(
+                    bankName: item.bankName,
+                    amount: item.amount,
+                    startDate: item.startDate,
+                    years: item.years,
+                    rate: item.rate,
+                    interest: item.interest,
+                    order: item.order
+                ),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            ))
         }
         for item in payload.salaries {
-            context.insert(SalaryRecord(date: item.date, baseSalary: item.baseSalary, overtimePay: item.overtimePay, oneTimeBonus: item.oneTimeBonus, socialInsurance: item.socialInsurance, tax: item.tax, taxRate: item.taxRate))
+            context.insert(SalaryRecord(
+                date: item.date,
+                baseSalary: item.baseSalary,
+                overtimePay: item.overtimePay,
+                oneTimeBonus: item.oneTimeBonus,
+                socialInsurance: item.socialInsurance,
+                tax: item.tax,
+                taxRate: item.taxRate,
+                syncID: item.syncID ?? SyncStableID.salary(
+                    date: item.date,
+                    baseSalary: item.baseSalary,
+                    overtimePay: item.overtimePay,
+                    oneTimeBonus: item.oneTimeBonus,
+                    socialInsurance: item.socialInsurance,
+                    tax: item.tax,
+                    taxRate: item.taxRate
+                ),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            ))
         }
         for item in payload.bonuses {
-            context.insert(AnnualBonus(date: item.date, bonus: item.bonus, tax: item.tax, taxRate: item.taxRate))
+            context.insert(AnnualBonus(
+                date: item.date,
+                bonus: item.bonus,
+                tax: item.tax,
+                taxRate: item.taxRate,
+                syncID: item.syncID ?? SyncStableID.bonus(
+                    date: item.date,
+                    bonus: item.bonus,
+                    tax: item.tax,
+                    taxRate: item.taxRate
+                ),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            ))
         }
         for item in payload.budgets {
-            context.insert(BudgetItem(name: item.name, amount: item.amount))
+            context.insert(BudgetItem(
+                name: item.name,
+                amount: item.amount,
+                syncID: item.syncID ?? SyncStableID.budget(name: item.name, amount: item.amount),
+                updatedAt: item.updatedAt,
+                deletedAt: item.deletedAt,
+                originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
+            ))
         }
 
-        if let budgetSettings = payload.budgetSettings {
+        if applyPreferences, let budgetSettings = payload.budgetSettings {
             BudgetPreferences(
                 cycleEnabled: budgetSettings.cycleEnabled,
                 startDay: budgetSettings.startDay,
@@ -539,27 +792,30 @@ private enum SyncSnapshot {
             ).save()
         }
 
-        if let payrollSettings = payload.payrollSettings {
+        if applyPreferences, let payrollSettings = payload.payrollSettings {
             PayrollPreferences(
                 salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: payrollSettings.salaryTaxMonthMode) ?? .current
             ).save()
         }
 
-        if let sceneProfiles = payload.sceneProfiles {
+        if applySceneData, let sceneProfiles = payload.sceneProfiles {
             SceneProfileStore.shared.replaceUserProfiles(sceneProfiles)
         }
-        if let sceneSamples = payload.sceneSamples {
+        if applySceneData, let sceneSamples = payload.sceneSamples {
             SceneProfileSampleStore.shared.replace(sceneSamples)
         }
 
         try context.save()
-        _ = CategoryRepair.run(context: context)
-        _ = CategoryRepair.repairCorruptedRemarks(context: context)
-        try context.save()
+        if repair {
+            _ = CategoryRepair.run(context: context)
+            _ = CategoryRepair.repairCorruptedRemarks(context: context)
+            _ = SyncIdentityMigrator.migrate(context: context)
+            try context.save()
+        }
     }
 }
 
-private struct HardwareInfo: Codable {
+struct HardwareInfo: Codable {
     var identifier: String
     var name: String
 }

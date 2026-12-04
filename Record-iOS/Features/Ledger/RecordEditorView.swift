@@ -309,6 +309,9 @@ struct RecordEditorView: View {
 
     private func deleteRecord() {
         guard let editing else { return }
+        if let syncID = editing.syncID {
+            SyncTombstoneStore.record(type: "record", syncID: syncID)
+        }
         context.delete(editing)
         do {
             try context.save()
@@ -331,6 +334,7 @@ struct RecordEditorView: View {
             editing.subCategory = subCategory
             editing.remark = remark
             editing.countInBudget = countInBudget
+            editing.updatedAt = .now
         } else {
             let record = RecordItem(
                 date: date,

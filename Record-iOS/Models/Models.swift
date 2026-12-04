@@ -21,6 +21,10 @@ final class RecordItem {
     var remark: String = ""
     var countInBudget: Bool = true
     var createdAt: Date = Date()
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
     init(date: Date = .now,
          amount: Double,
@@ -28,7 +32,11 @@ final class RecordItem {
          category: String,
          subCategory: String,
          remark: String = "",
-         countInBudget: Bool = true) {
+         countInBudget: Bool = true,
+         syncID: UUID? = nil,
+         updatedAt: Date? = nil,
+         deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.date = date
         self.amount = amount
         self.typeRaw = type.rawValue
@@ -37,6 +45,10 @@ final class RecordItem {
         self.remark = remark
         self.countInBudget = countInBudget
         self.createdAt = .now
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 
     var type: RecordType { RecordType(rawValue: typeRaw) ?? .expense }
@@ -52,6 +64,10 @@ final class CategoryItem {
     var parentName: String?
     var isArchived: Bool = false
     var isSystem: Bool = false
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
     init(name: String,
          icon: String,
@@ -59,7 +75,11 @@ final class CategoryItem {
          order: Int,
          parentName: String? = nil,
          isArchived: Bool = false,
-         isSystem: Bool = false) {
+         isSystem: Bool = false,
+         syncID: UUID? = nil,
+         updatedAt: Date? = nil,
+         deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.name = name
         self.icon = icon
         self.colorHex = colorHex
@@ -67,6 +87,10 @@ final class CategoryItem {
         self.parentName = parentName
         self.isArchived = isArchived
         self.isSystem = isSystem
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 }
 
@@ -77,13 +101,23 @@ final class Bank {
     var colorHex: String = "2E6BD6"
     var order: Int = 0
     var isSystem: Bool = false
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(name: String, icon: String, colorHex: String, order: Int = 0, isSystem: Bool = false) {
+    init(name: String, icon: String, colorHex: String, order: Int = 0, isSystem: Bool = false,
+         syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.name = name
         self.icon = icon
         self.colorHex = colorHex
         self.order = order
         self.isSystem = isSystem
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 }
 
@@ -96,8 +130,14 @@ final class DepositRecord {
     var rate: Double = 0
     var interest: Double = 0
     var order: Int = 0
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(bankName: String, amount: Double, startDate: Date, years: Double, rate: Double, interest: Double, order: Int = 0) {
+    init(bankName: String, amount: Double, startDate: Date, years: Double, rate: Double, interest: Double, order: Int = 0,
+         syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.bankName = bankName
         self.amount = amount
         self.startDate = startDate
@@ -105,6 +145,10 @@ final class DepositRecord {
         self.rate = rate
         self.interest = interest
         self.order = order
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 
     var maturityDate: Date {
@@ -121,8 +165,14 @@ final class SalaryRecord {
     var socialInsurance: Double = 0
     var tax: Double = 0
     var taxRate: Double = 3
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(date: Date, baseSalary: Double, overtimePay: Double, oneTimeBonus: Double, socialInsurance: Double, tax: Double, taxRate: Double) {
+    init(date: Date, baseSalary: Double, overtimePay: Double, oneTimeBonus: Double, socialInsurance: Double, tax: Double, taxRate: Double,
+         syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.date = date
         self.baseSalary = baseSalary
         self.overtimePay = overtimePay
@@ -130,6 +180,10 @@ final class SalaryRecord {
         self.socialInsurance = socialInsurance
         self.tax = tax
         self.taxRate = taxRate
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 
     var gross: Double { baseSalary + overtimePay + oneTimeBonus }
@@ -142,12 +196,22 @@ final class AnnualBonus {
     var bonus: Double = 0
     var tax: Double = 0
     var taxRate: Double = 10
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(date: Date, bonus: Double, tax: Double, taxRate: Double) {
+    init(date: Date, bonus: Double, tax: Double, taxRate: Double,
+         syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.date = date
         self.bonus = bonus
         self.tax = tax
         self.taxRate = taxRate
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 
     var netPay: Double { max(0, bonus - tax) }
@@ -157,9 +221,18 @@ final class AnnualBonus {
 final class BudgetItem {
     var name: String = ""
     var amount: Double = 0
+    var syncID: UUID?
+    var updatedAt: Date?
+    var deletedAt: Date?
+    var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(name: String, amount: Double) {
+    init(name: String, amount: Double, syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+         originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.name = name
         self.amount = amount
+        self.syncID = syncID ?? UUID()
+        self.updatedAt = updatedAt ?? .now
+        self.deletedAt = deletedAt
+        self.originPlatform = originPlatform
     }
 }

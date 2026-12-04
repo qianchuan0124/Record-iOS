@@ -25,6 +25,8 @@ enum L10n {
         static let date = L10nCore.string("common_date")
         /// 删除
         static let delete = L10nCore.string("common_delete")
+        /// 保留
+        static let keep = L10nCore.string("common_keep")
         /// 确认删除？
         static let deleteConfirm = L10nCore.string("common_delete_confirm")
         /// 删除后不可恢复。
@@ -813,6 +815,8 @@ enum L10n {
         static let accessLostTitle = L10nCore.string("sync_access_lost_title")
         /// 自动备份
         static let autoBackup = L10nCore.string("sync_auto_backup")
+        /// 自动合并
+        static let autoMerge = L10nCore.string("sync_auto_merge")
         /// 正在备份…
         static let backingUp = L10nCore.string("sync_backing_up")
         /// 备份
@@ -911,6 +915,78 @@ enum L10n {
         }
         /// 本机记录
         static let localRecords = L10nCore.string("sync_local_records")
+        /// 选择合并来源
+        static let conflictTitle = L10nCore.string("sync_conflict_title")
+        /// 确认后统一应用所有修改，下面只列出需要确认的冲突字段。
+        static let conflictNote = L10nCore.string("sync_conflict_note")
+        /// 来自
+        static let conflictSource = L10nCore.string("sync_conflict_source")
+        /// 处
+        static let conflictUnit = L10nCore.string("sync_conflict_unit")
+        /// 处冲突
+        static let conflictCountSuffix = L10nCore.string("sync_conflict_count")
+        /// 冲突
+        static let conflictConflicting = L10nCore.string("sync_conflict_conflicting")
+        /// 点击任意一端的值作为最终结果，默认保留本机。
+        static let conflictChooseTip = L10nCore.string("sync_conflict_choose_tip")
+        /// 已选择
+        static let conflictSelected = L10nCore.string("sync_conflict_selected")
+        /// 待确认
+        static let conflictPending = L10nCore.string("sync_conflict_pending")
+        /// 实时预览
+        static let conflictPreview = L10nCore.string("sync_conflict_preview")
+        /// 应用后只修改上方选中的字段，其余数据保持自动合并结果。
+        static let conflictApplyTip = L10nCore.string("sync_conflict_apply_tip")
+        /// 本机
+        static let conflictLocal = L10nCore.string("sync_conflict_local")
+        /// 对方
+        static let conflictRemote = L10nCore.string("sync_conflict_remote")
+        /// 发现同步冲突
+        static let conflictPromptTitle = L10nCore.string("sync_conflict_prompt_title")
+        /// 发现 %d 处冲突，请选择处理方式。
+        static func conflictPromptMessage(_ p1: CVarArg) -> String {
+            L10nCore.string("sync_conflict_prompt_message", p1)
+        }
+        /// 稍后处理
+        static let conflictLater = L10nCore.string("sync_conflict_later")
+        /// 全部用本机
+        static let conflictAllLocal = L10nCore.string("sync_conflict_all_local")
+        /// 全部用对方
+        static let conflictAllRemote = L10nCore.string("sync_conflict_all_remote")
+        /// 合并操作
+        static let conflictDetails = L10nCore.string("sync_conflict_details")
+        /// 当前内容
+        static let conflictCurrent = L10nCore.string("sync_conflict_current")
+        /// 应用选择
+        static let conflictApply = L10nCore.string("sync_conflict_apply")
+        /// 冲突已处理
+        static let conflictResolved = L10nCore.string("sync_conflict_resolved")
+        /// 最新状态
+        static let latestState = L10nCore.string("sync_latest_state")
+        /// 合并
+        static let mergeAction = L10nCore.string("sync_merge_action")
+        /// 合并此备份？
+        static let mergeConfirmTitle = L10nCore.string("sync_merge_confirm_title")
+        /// 将把「%@」中的新数据合并到本机，不会清空本机数据。
+        static func mergeConfirmMessage(_ p1: CVarArg) -> String {
+            L10nCore.string("sync_merge_confirm_message", p1)
+        }
+        /// 有 %d 处冲突，已保留本机值。
+        static func mergeConflicts(_ p1: CVarArg) -> String {
+            L10nCore.string("sync_merge_conflicts", p1)
+        }
+        /// 可合并
+        static let mergeableBadge = L10nCore.string("sync_mergeable_badge")
+        /// 正在合并…
+        static let merging = L10nCore.string("sync_merging")
+        /// 合并完成
+        static let mergeSuccess = L10nCore.string("sync_merge_success")
+        /// 新增账单 %d · 更新账单 %d · 删除账单 %d · 新增分类 %d
+        static func mergeSummary(_ p1: CVarArg, _ p2: CVarArg, _ p3: CVarArg, _ p4: CVarArg) -> String {
+            L10nCore.string("sync_merge_summary", p1, p2, p3, p4)
+        }
+        /// 合并按账单 ID 去重；同一字段两端都改时保留本机值。
+        static let mergeNote = L10nCore.string("sync_merge_note")
         /// 位置
         static let location = L10nCore.string("sync_location")
         /// 文件夹里还没有备份文件
@@ -965,7 +1041,7 @@ enum L10n {
         static let uploadLocal = L10nCore.string("sync_upload_local")
         /// 版本详情
         static let versionDetail = L10nCore.string("sync_version_detail")
-        /// 本机数据只能上行备份；云端快照只能下行恢复到本机。恢复前请先手动备份本机数据。
+        /// 点击恢复到本机默认合并；没有冲突自动应用，有冲突会提示你选择处理方式。
         static let versionNote = L10nCore.string("sync_version_note")
         /// 选择要同步到的版本
         static let versionTitle = L10nCore.string("sync_version_title")

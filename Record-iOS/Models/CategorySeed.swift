@@ -82,7 +82,11 @@ enum CategorySeed {
     ]
 
     @MainActor
-    static func seedIfNeeded(_ context: ModelContext, existing: [CategoryItem]) {
+    static func seedIfNeeded(
+        _ context: ModelContext,
+        existing: [CategoryItem],
+        originPlatform: String = SyncPlatform.ios.rawValue
+    ) {
         guard existing.isEmpty else { return }
         for entry in entries {
             context.insert(CategoryItem(name: entry.name,
@@ -90,7 +94,9 @@ enum CategorySeed {
                                         colorHex: entry.colorHex,
                                         order: entry.order,
                                         parentName: entry.parent,
-                                        isSystem: true))
+                                        isSystem: true,
+                                        syncID: SyncStableID.category(name: entry.name, parent: entry.parent),
+                                        originPlatform: originPlatform))
         }
         try? context.save()
     }
