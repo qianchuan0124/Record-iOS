@@ -189,7 +189,7 @@ figcaption b{display:block;margin-bottom:3px;font-size:13px;color:var(--text);fo
 .key.fn{background:var(--border-strong);font-size:14px;font-weight:600;color:var(--text2)}
 .key svg{width:20px;height:20px}
 
-.donut{width:168px;height:168px;border-radius:50%;position:relative;margin:6px auto 0;background:conic-gradient(#FF7A45 0 32%,#3B82F6 32% 50%,#EC4899 50% 64%,#10B981 64% 76%,#F59E0B 76% 85%,#8B5CF6 85% 92%,#CBD2DC 92% 100%)}
+.donut{width:168px;height:168px;border-radius:50%;position:relative;margin:6px auto 0;background:conic-gradient(#FF7A45 0 32%,#3B82F6 32% 50%,#EC4899 50% 64%,#10B981 64% 76%,#F59E0B 76% 85%,#8B5CF6 85% 92%,#8A6A4F 92% 100%)}
 .donut::after{content:"";position:absolute;inset:26px;border-radius:50%;background:var(--surface)}
 .donut .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2;gap:2px}
 .donut .center .k{font-size:11px;color:var(--text3)}

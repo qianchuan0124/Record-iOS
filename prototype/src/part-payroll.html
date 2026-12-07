@@ -73,9 +73,10 @@
             <div class="stat"><span class="k">税后</span><span class="v inc">+29.11万</span></div>
           </div>
 
-          <div class="flexb" style="padding:16px 3px 8px">
+          <div class="hstack" style="padding:16px 3px 8px;gap:8px">
             <span class="t13 b600">薪酬记录</span>
-            <span class="chip" style="padding:5px 10px;font-size:12px">全部年份 <svg class="ico xs"><use href="#i-chev-d"/></svg></span>
+            <div class="seg" style="width:112px;padding:2px;font-size:10.5px"><span class="on">计入</span><span>不计入</span></div>
+            <span class="chip" style="padding:5px 10px;font-size:12px;margin-left:auto;background:var(--surface);border-color:var(--border-strong)">2026年 <svg class="ico xs"><use href="#i-chev-d"/></svg></span>
           </div>
 
           <div class="card" style="padding:13px 14px;margin-bottom:10px">
@@ -129,7 +130,7 @@
         </div>
         {{TABS:payroll}}
       </div>
-      <figcaption><b>资产 · 工资 <span class="tagline">年度汇总</span></b>顶部固定税前、税、税后三个合计；年份菜单在「薪酬记录」右侧，记录按发薪日倒序，每月一张卡，底部保留新增工资 / 年终奖两个入口。</figcaption>
+      <figcaption><b>资产 · 工资 <span class="tagline">当前年 + 计入开关</span></b>顶部固定税前、税、税后三个合计；年份菜单默认当前自然年，点开为底部年份滚轮，仍可切换其他年份或全部年份。右侧「计入 / 不计入」控制工资和年终奖是否进入账单月收入与分析，预算页的可用预算不随此开关变化。</figcaption>
     </figure>
 
     <figure>
@@ -174,7 +175,7 @@
           </div>
         </div>
       </div>
-      <figcaption><b>工资详情 <span class="tagline">自动算税</span></b>编辑已有记录时标题显示「工资详情」。税额区域固定展示算税月份、累计税率、税前和税额；不再提供手动税额切换，到手金额随当前归属月自动计算。</figcaption>
+      <figcaption><b>工资详情 <span class="tagline">自动算税 + 手动保留</span></b>编辑已有记录时标题显示「工资详情」。税额区域固定展示算税月份、累计税率、税前和税额；不提供手动税额切换。桌面版导入或历史数据中的手动税额，在日期、基本工资、加班费、一次性奖金和五险一金都未变化时原样保留；修改这些输入后才自动重算。</figcaption>
     </figure>
 
     <figure>

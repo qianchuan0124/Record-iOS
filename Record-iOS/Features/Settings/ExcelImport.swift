@@ -28,6 +28,7 @@ struct ExcelSalaryData {
     let socialInsurance: Double
     let tax: Double
     let taxRate: Double
+    var taxManual: Bool? = nil
 }
 
 struct ExcelBonusData {

@@ -20,6 +20,11 @@ private enum AnalysisMode: String, CaseIterable, Identifiable {
     }
 }
 
+private enum OverviewMonthOption: Hashable {
+    case all
+    case month(Date)
+}
+
 struct AnalysisView: View {
     @State private var didHandleLaunchArgs = false
     @Query(sort: \RecordItem.date, order: .reverse) private var records: [RecordItem]
@@ -29,8 +34,16 @@ struct AnalysisView: View {
     @State private var month = Date().startOfMonth
     @State private var showAllOverview = true
     @State private var year = Date().startOfYear
+    @State private var yearRangeEnd = Calendar.current.component(.year, from: Date())
     @State private var path: [CategorySelection] = []
+    @State private var showOverviewMonthWheel = false
+    @State private var showYearWheel = false
     @State private var selectedRecord: RecordItem?
+    @State private var payrollPreferences = PayrollPreferences.load()
+
+    private var includePayrollInOverview: Bool {
+        payrollPreferences.includePayroll ?? true
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -65,6 +78,34 @@ struct AnalysisView: View {
                 }
             }
             #endif
+        }
+        .onAppear {
+            payrollPreferences = PayrollPreferences.load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .payrollPreferencesDidChange)) { _ in
+            let loaded = PayrollPreferences.load()
+            if loaded != payrollPreferences { payrollPreferences = loaded }
+        }
+        .sheet(isPresented: $showOverviewMonthWheel) {
+            WheelPickerSheet(
+                title: L10n.Ledger.monthPicker,
+                options: overviewMonthOptions,
+                selection: overviewMonthSelection,
+                label: { option in
+                    switch option {
+                    case .all: L10n.Analysis.allTime
+                    case .month(let date): DateText.monthTitle(date)
+                    }
+                }
+            )
+        }
+        .sheet(isPresented: $showYearWheel) {
+            WheelPickerSheet(
+                title: L10n.Common.selectYear,
+                options: yearChoices,
+                selection: yearSelection,
+                label: { L10n.Analysis.yearTitle($0) }
+            )
         }
     }
 
@@ -157,16 +198,8 @@ struct AnalysisView: View {
     private var monthSelector: some View {
         HStack {
             Spacer()
-            Menu {
-                Button(L10n.Analysis.allTime) {
-                    selectOverviewMonth(nil)
-                }
-                ForEach(0..<24, id: \.self) { offset in
-                    let item = Date().startOfMonth.addingMonths(-offset)
-                    Button(DateText.monthTitle(item)) {
-                        selectOverviewMonth(item)
-                    }
-                }
+            Button {
+                showOverviewMonthWheel = true
             } label: {
                 HStack(spacing: 4) {
                     Text(showAllOverview ? L10n.Analysis.allTime : DateText.monthTitle(month))
@@ -181,7 +214,62 @@ struct AnalysisView: View {
                 .overlay { Capsule().stroke(Theme.border, lineWidth: 1) }
                 .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
             Spacer()
+        }
+    }
+
+    private var overviewMonthOptions: [OverviewMonthOption] {
+        [.all] + (0..<24).map { offset in
+            .month(Date().startOfMonth.addingMonths(-offset))
+        }
+    }
+
+    private var overviewMonthSelection: Binding<OverviewMonthOption> {
+        Binding(
+            get: {
+                showAllOverview ? .all : .month(month)
+            },
+            set: { option in
+                switch option {
+                case .all:
+                    selectOverviewMonth(nil)
+                case .month(let date):
+                    selectOverviewMonth(date)
+                }
+            }
+        )
+    }
+
+    private var yearChoices: [Int] {
+        let calendar = Calendar.current
+        let current = calendar.component(.year, from: Date())
+        var values = Set((current - 5)...current)
+        values.formUnion((yearRangeEnd - 5)...yearRangeEnd)
+        values.insert(calendar.component(.year, from: year))
+        return values.sorted(by: >)
+    }
+
+    private var yearSelection: Binding<Int> {
+        Binding(
+            get: { Calendar.current.component(.year, from: year) },
+            set: { value in
+                selectYear(value, anchorRange: true)
+            }
+        )
+    }
+
+    private func selectYear(_ value: Int, anchorRange: Bool) {
+        guard let date = Calendar.current.date(
+            from: DateComponents(year: value, month: 1, day: 1)
+        ) else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            year = date
+            if anchorRange {
+                yearRangeEnd = value
+            }
         }
     }
 
@@ -272,13 +360,17 @@ struct AnalysisView: View {
     }
 
     private var yearly: some View {
-        let data = YearlyData(records: records, salaries: salaries, bonuses: bonuses)
-        let currentYear = Calendar.current.component(.year, from: year)
-        let bucket = data[currentYear]
+        let data = YearlyData(
+            records: records,
+            salaries: includePayrollInOverview ? salaries : [],
+            bonuses: includePayrollInOverview ? bonuses : []
+        )
+        let selectedYear = Calendar.current.component(.year, from: year)
+        let bucket = data[selectedYear]
         let income = bucket.income + bucket.payroll
         let expense = bucket.expense
         let balance = income - expense
-        let years = Array((currentYear - 4)...currentYear)
+        let years = Array((yearRangeEnd - 4)...yearRangeEnd)
         let yearSummaries = years.map { y in
             let item = data[y]
             return YearTotal(year: y, income: item.income + item.payroll, expense: item.expense)
@@ -292,7 +384,11 @@ struct AnalysisView: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    yearlyChart(summaries: yearSummaries, currentYear: currentYear)
+                    yearlyChart(
+                        summaries: yearSummaries,
+                        selectedYear: selectedYear,
+                        onSelectYear: { selectYear($0, anchorRange: false) }
+                    )
                         .transaction { $0.animation = nil }
                     expenseCalendar(data: data)
                     categorySummary(categorySlices)
@@ -307,15 +403,8 @@ struct AnalysisView: View {
     }
 
     private var yearMenu: some View {
-        Menu {
-            ForEach(0..<6, id: \.self) { offset in
-                let y = Calendar.current.date(byAdding: .year, value: -offset, to: Date().startOfYear) ?? Date()
-                Button(L10n.Analysis.yearTitle(Calendar.current.component(.year, from: y))) {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) { year = y.startOfYear }
-                }
-            }
+        Button {
+            showYearWheel = true
         } label: {
             HStack(spacing: 5) {
                 Text(String(Calendar.current.component(.year, from: year)))
@@ -329,6 +418,7 @@ struct AnalysisView: View {
             .background(Theme.surface, in: Capsule())
             .overlay { Capsule().stroke(Theme.border, lineWidth: 1) }
         }
+        .buttonStyle(.plain)
     }
 
     private func yearlySummary(income: Double, expense: Double, balance: Double) -> some View {
@@ -372,7 +462,11 @@ struct AnalysisView: View {
         }
     }
 
-    private func yearlyChart(summaries: [YearTotal], currentYear: Int) -> some View {
+    private func yearlyChart(
+        summaries: [YearTotal],
+        selectedYear: Int,
+        onSelectYear: @escaping (Int) -> Void
+    ) -> some View {
         let incomeColor = CategoryPalette.color("交通")
         let expenseColor = CategoryPalette.color("餐饮")
 
@@ -387,7 +481,7 @@ struct AnalysisView: View {
                         x: .value(L10n.Analysis.year, "\(item.year)"),
                         y: .value(L10n.Common.income, item.income)
                     )
-                    .foregroundStyle(item.year == currentYear ? incomeColor : incomeColor.opacity(0.35))
+                    .foregroundStyle(item.year == selectedYear ? incomeColor : incomeColor.opacity(0.35))
                     .position(by: .value(L10n.Common.type, L10n.Common.income))
                     .cornerRadius(2)
 
@@ -395,7 +489,7 @@ struct AnalysisView: View {
                         x: .value(L10n.Analysis.year, "\(item.year)"),
                         y: .value(L10n.Common.expense, item.expense)
                     )
-                    .foregroundStyle(item.year == currentYear ? expenseColor : expenseColor.opacity(0.35))
+                    .foregroundStyle(item.year == selectedYear ? expenseColor : expenseColor.opacity(0.35))
                     .position(by: .value(L10n.Common.type, L10n.Common.expense))
                     .cornerRadius(2)
                 }
@@ -408,6 +502,23 @@ struct AnalysisView: View {
                 }
                 .chartYAxis(.hidden)
                 .frame(height: 70)
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Rectangle()
+                            .fill(.clear)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                SpatialTapGesture()
+                                    .onEnded { value in
+                                        guard let plotFrame = proxy.plotFrame else { return }
+                                        let x = value.location.x - geometry[plotFrame].origin.x
+                                        guard let yearString: String = proxy.value(atX: x),
+                                              let selected = Int(yearString) else { return }
+                                        onSelectYear(selected)
+                                    }
+                            )
+                    }
+                }
             }
         }
     }

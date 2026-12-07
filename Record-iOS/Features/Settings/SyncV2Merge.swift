@@ -153,6 +153,7 @@ enum SyncV2Merge {
     }
 
     static func merge(data: Data, context: ModelContext) throws -> SyncMergeReport {
+        _ = SyncIdentityMigrator.migrate(context: context)
         let localData = try SyncSnapshot.makeData(context: context)
         let localTombstones = SyncTombstoneStore.all()
         let localBudget = BudgetPreferences.load()
@@ -432,6 +433,10 @@ enum SyncV2Merge {
     ) {
         guard !remote.records.isEmpty, !local.records.isEmpty else { return }
         let localIDs = Set(local.records.compactMap(\.syncID))
+        var remoteIDs = Set(remote.records.compactMap(\.syncID))
+        for tombstone in remote.tombstones ?? [] where tombstone.type == "record" {
+            remoteIDs.insert(tombstone.syncID)
+        }
         var claimed = Set<UUID>()
         var candidates: [String: [UUID]] = [:]
         for item in local.records {
@@ -471,7 +476,7 @@ enum SyncV2Merge {
             guard var list = candidates[key] else { continue }
             while !list.isEmpty {
                 let candidate = list.removeFirst()
-                if !claimed.contains(candidate) {
+                if !claimed.contains(candidate) && !remoteIDs.contains(candidate) {
                     claimed.insert(candidate)
                     remote.records[index].syncID = candidate
                     candidates[key] = list
@@ -684,23 +689,61 @@ enum SyncV2Merge {
                 if oldName != mergedName {
                     renames.append((old: oldName, new: mergedName, parent: existing.parentName))
                 }
-                existing.icon = remoteItem.icon
-                existing.colorHex = remoteItem.colorHex
-                existing.order = remoteItem.order
-                existing.parentName = remoteItem.parentName
+                existing.icon = mergeCategoryMeta(
+                    existing.icon,
+                    remoteItem.icon,
+                    baseByID[id]?.icon,
+                    isBlank: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                )
+                existing.colorHex = mergeCategoryMeta(
+                    existing.colorHex,
+                    remoteItem.colorHex,
+                    baseByID[id]?.colorHex,
+                    isBlank: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                )
+                existing.order = mergeCategoryMeta(
+                    existing.order,
+                    remoteItem.order,
+                    baseByID[id]?.order,
+                    isBlank: { $0 == 0 }
+                )
+                let parentName = merge(
+                    existing.parentName ?? "",
+                    remoteItem.parentName ?? "",
+                    baseByID[id]?.parentName ?? "",
+                    target: .category(id, field: "parentName"),
+                    label: "分类",
+                    field: "父分类",
+                    value: { .text($0) },
+                    report: &report
+                )
+                existing.parentName = parentName.isEmpty ? nil : parentName
                 existing.isArchived = remoteItem.isArchived
-                existing.isSystem = remoteItem.isSystem
                 existing.updatedAt = maxDate(existing.updatedAt, remoteItem.updatedAt)
                 existing.originPlatform = existing.originPlatform ?? remoteItem.originPlatform
             } else if let existing = local.first(where: {
                 $0.name == remoteItem.name && $0.parentName == remoteItem.parentName
             }) {
                 existing.syncID = id
-                existing.icon = remoteItem.icon
-                existing.colorHex = remoteItem.colorHex
-                existing.order = remoteItem.order
+                existing.icon = mergeCategoryMeta(
+                    existing.icon,
+                    remoteItem.icon,
+                    baseByID[id]?.icon,
+                    isBlank: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                )
+                existing.colorHex = mergeCategoryMeta(
+                    existing.colorHex,
+                    remoteItem.colorHex,
+                    baseByID[id]?.colorHex,
+                    isBlank: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                )
+                existing.order = mergeCategoryMeta(
+                    existing.order,
+                    remoteItem.order,
+                    baseByID[id]?.order,
+                    isBlank: { $0 == 0 }
+                )
                 existing.isArchived = remoteItem.isArchived
-                existing.isSystem = remoteItem.isSystem
                 existing.updatedAt = maxDate(existing.updatedAt, remoteItem.updatedAt)
                 existing.originPlatform = existing.originPlatform ?? remoteItem.originPlatform
             } else {
@@ -1126,21 +1169,26 @@ enum SyncV2Merge {
         let baseByID = dictionary(base?.customBanks ?? [], id: \.syncID)
         for item in remote.customBanks ?? [] {
             guard item.deletedAt == nil, let id = item.syncID else { continue }
+            let remoteName = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if remoteName.isEmpty, localByID[id] == nil { continue }
             if let tombstone = localTombstones[id] {
                 if tombstone.deletedAt >= (item.updatedAt ?? .distantPast) { continue }
                 SyncTombstoneStore.remove(type: "bank", syncID: id)
             }
-            let label = "银行 \(localByID[id]?.name ?? item.name)"
+            let label = "银行 \(localByID[id]?.name ?? remoteName)"
             if let local = localByID[id] {
+                let name = remoteName.isEmpty
+                    ? local.name
+                    : merge(local.name, item.name, baseByID[id]?.name, target: .bank(id, field: "name"), label: label, field: "名称", value: { .text($0) }, report: &report)
                 let merged = SyncSnapshot.BankDTO(
                     syncID: id,
                     updatedAt: maxDate(local.updatedAt, item.updatedAt),
                     deletedAt: nil,
                     originPlatform: local.originPlatform ?? item.originPlatform,
-                    name: merge(local.name, item.name, baseByID[id]?.name, target: .bank(id, field: "name"), label: label, field: "名称", value: { .text($0) }, report: &report),
+                    name: name,
                     icon: merge(local.icon, item.icon, baseByID[id]?.icon, target: .bank(id, field: "icon"), label: label, field: "图标", value: { .text($0) }, report: &report),
                     colorHex: merge(local.colorHex, item.colorHex, baseByID[id]?.colorHex, target: .bank(id, field: "colorHex"), label: label, field: "颜色", value: { .text($0) }, report: &report),
-                    order: merge(local.order, item.order, baseByID[id]?.order, target: .bank(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report)
+                    order: merge(local.order, item.order, baseByID[id]?.order, target: .bank(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report, blank: { $0 == 0 })
                 )
                 if bankDiffers(local, from: merged) {
                     local.name = merged.name
@@ -1153,7 +1201,7 @@ enum SyncV2Merge {
                     local.updatedAt = merged.updatedAt
                     local.originPlatform = local.originPlatform ?? merged.originPlatform
                 }
-            } else if let existing = local.first(where: { $0.name == item.name }) {
+            } else if !remoteName.isEmpty, let existing = local.first(where: { $0.name == item.name }) {
                 existing.syncID = id
                 existing.icon = item.icon
                 existing.colorHex = item.colorHex
@@ -1194,18 +1242,22 @@ enum SyncV2Merge {
             }
             let label = "存款 \(localByID[id]?.bankName ?? item.bankName)"
             if let local = localByID[id] {
+                let remoteBankName = item.bankName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let bankName = remoteBankName.isEmpty
+                    ? local.bankName
+                    : merge(local.bankName, item.bankName, baseByID[id]?.bankName, target: .deposit(id, field: "bankName"), label: label, field: "银行", value: { .text($0) }, report: &report)
                 let merged = SyncSnapshot.DepositDTO(
                     syncID: id,
                     updatedAt: maxDate(local.updatedAt, item.updatedAt),
                     deletedAt: nil,
                     originPlatform: local.originPlatform ?? item.originPlatform,
-                    bankName: merge(local.bankName, item.bankName, baseByID[id]?.bankName, target: .deposit(id, field: "bankName"), label: label, field: "银行", value: { .text($0) }, report: &report),
+                    bankName: bankName,
                     amount: merge(local.amount, item.amount, baseByID[id]?.amount, target: .deposit(id, field: "amount"), label: label, field: "本金", value: { .number($0) }, report: &report),
                     startDate: merge(local.startDate, item.startDate, baseByID[id]?.startDate, target: .deposit(id, field: "startDate"), label: label, field: "起存日", value: { .date($0) }, report: &report),
-                    years: merge(local.years, item.years, baseByID[id]?.years, target: .deposit(id, field: "years"), label: label, field: "存期", value: { .number($0) }, report: &report),
-                    rate: merge(local.rate, item.rate, baseByID[id]?.rate, target: .deposit(id, field: "rate"), label: label, field: "利率", value: { .number($0) }, report: &report),
+                    years: merge(local.years, item.years, baseByID[id]?.years, target: .deposit(id, field: "years"), label: label, field: "存期", value: { .number($0) }, report: &report, blank: { $0 == 0 }),
+                    rate: merge(local.rate, item.rate, baseByID[id]?.rate, target: .deposit(id, field: "rate"), label: label, field: "利率", value: { .number($0) }, report: &report, blank: { $0 == 0 }),
                     interest: merge(local.interest, item.interest, baseByID[id]?.interest, target: .deposit(id, field: "interest"), label: label, field: "利息", value: { .number($0) }, report: &report),
-                    order: merge(local.order, item.order, baseByID[id]?.order, target: .deposit(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report)
+                    order: merge(local.order, item.order, baseByID[id]?.order, target: .deposit(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report, blank: { $0 == 0 })
                 )
                 if depositDiffers(local, from: merged) {
                     local.bankName = merged.bankName
@@ -1257,6 +1309,7 @@ enum SyncV2Merge {
             }
             let label = "工资 \(item.date.formatted(date: .numeric, time: .omitted))"
             if let local = localSalariesByID[id] {
+                let taxManual = mergeTaxManual(local.taxManual, item.taxManual, baseSalariesByID[id]?.taxManual)
                 let merged = SyncSnapshot.SalaryDTO(
                     syncID: id,
                     updatedAt: maxDate(local.updatedAt, item.updatedAt),
@@ -1268,7 +1321,8 @@ enum SyncV2Merge {
                     oneTimeBonus: merge(local.oneTimeBonus, item.oneTimeBonus, baseSalariesByID[id]?.oneTimeBonus, target: .salary(id, field: "oneTimeBonus"), label: label, field: "一次性奖金", value: { .number($0) }, report: &report),
                     socialInsurance: merge(local.socialInsurance, item.socialInsurance, baseSalariesByID[id]?.socialInsurance, target: .salary(id, field: "socialInsurance"), label: label, field: "五险一金", value: { .number($0) }, report: &report),
                     tax: merge(local.tax, item.tax, baseSalariesByID[id]?.tax, target: .salary(id, field: "tax"), label: label, field: "个税", value: { .number($0) }, report: &report),
-                    taxRate: merge(local.taxRate, item.taxRate, baseSalariesByID[id]?.taxRate, target: .salary(id, field: "taxRate"), label: label, field: "税率", value: { .number($0) }, report: &report)
+                    taxRate: merge(local.taxRate, item.taxRate, baseSalariesByID[id]?.taxRate, target: .salary(id, field: "taxRate"), label: label, field: "税率", value: { .number($0) }, report: &report, blank: { $0 == 0 }),
+                    taxManual: taxManual
                 )
                 if salaryDiffers(local, from: merged) {
                     local.date = merged.date
@@ -1278,6 +1332,7 @@ enum SyncV2Merge {
                     local.socialInsurance = merged.socialInsurance
                     local.tax = merged.tax
                     local.taxRate = merged.taxRate
+                    local.taxManual = merged.taxManual ?? taxManual
                     local.updatedAt = merged.updatedAt
                     local.originPlatform = local.originPlatform ?? merged.originPlatform
                 } else {
@@ -1293,6 +1348,7 @@ enum SyncV2Merge {
                     socialInsurance: item.socialInsurance,
                     tax: item.tax,
                     taxRate: item.taxRate,
+                    taxManual: item.taxManual ?? false,
                     syncID: id,
                     updatedAt: item.updatedAt ?? .now,
                     originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
@@ -1320,7 +1376,7 @@ enum SyncV2Merge {
                     date: merge(local.date, item.date, baseBonusesByID[id]?.date, target: .bonus(id, field: "date"), label: label, field: "日期", value: { .date($0) }, report: &report),
                     bonus: merge(local.bonus, item.bonus, baseBonusesByID[id]?.bonus, target: .bonus(id, field: "bonus"), label: label, field: "奖金", value: { .number($0) }, report: &report),
                     tax: merge(local.tax, item.tax, baseBonusesByID[id]?.tax, target: .bonus(id, field: "tax"), label: label, field: "个税", value: { .number($0) }, report: &report),
-                    taxRate: merge(local.taxRate, item.taxRate, baseBonusesByID[id]?.taxRate, target: .bonus(id, field: "taxRate"), label: label, field: "税率", value: { .number($0) }, report: &report)
+                    taxRate: merge(local.taxRate, item.taxRate, baseBonusesByID[id]?.taxRate, target: .bonus(id, field: "taxRate"), label: label, field: "税率", value: { .number($0) }, report: &report, blank: { $0 == 0 })
                 )
                 if bonusDiffers(local, from: merged) {
                     local.date = merged.date
@@ -1403,67 +1459,104 @@ enum SyncV2Merge {
         report: inout SyncMergeReport
     ) {
         if let remoteBudget = remote.budgetSettings {
-            let localBudget = local.budgetSettings
+            let localPayload = local.budgetSettings
+            let localBudget = BudgetPreferences(
+                cycleEnabled: localPayload?.cycleEnabled ?? false,
+                startDay: localPayload?.startDay ?? 26,
+                endDay: localPayload?.endDay ?? 25,
+                incomeMode: localPayload?.incomeMode.flatMap { BudgetPreferences.IncomeMode(rawValue: $0) } ?? .current
+            )
             let baseBudget = base?.budgetSettings
-            report.mergedBudgetSettings = BudgetPreferences(
-                cycleEnabled: merge(
-                    localBudget?.cycleEnabled ?? true,
-                    remoteBudget.cycleEnabled,
+            let cycleEnabled = remoteBudget.cycleEnabled.map {
+                merge(
+                    localBudget.cycleEnabled,
+                    $0,
                     baseBudget?.cycleEnabled,
                     target: .budgetSettings(field: "cycleEnabled"),
                     label: "预算设置",
                     field: "启用周期",
                     value: { .flag($0) },
                     report: &report
-                ),
-                startDay: merge(
-                    localBudget?.startDay ?? 1,
-                    remoteBudget.startDay,
+                )
+            } ?? localBudget.cycleEnabled
+            let startDay = remoteBudget.startDay.map {
+                merge(
+                    localBudget.startDay,
+                    $0,
                     baseBudget?.startDay,
                     target: .budgetSettings(field: "startDay"),
                     label: "预算设置",
                     field: "开始日",
                     value: { .integer($0) },
-                    report: &report
-                ),
-                endDay: merge(
-                    localBudget?.endDay ?? 1,
-                    remoteBudget.endDay,
+                    report: &report,
+                    blank: { $0 == 0 }
+                )
+            } ?? localBudget.startDay
+            let endDay = remoteBudget.endDay.map {
+                merge(
+                    localBudget.endDay,
+                    $0,
                     baseBudget?.endDay,
                     target: .budgetSettings(field: "endDay"),
                     label: "预算设置",
                     field: "结束日",
                     value: { .integer($0) },
+                    report: &report,
+                    blank: { $0 == 0 }
+                )
+            } ?? localBudget.endDay
+            let incomeModeRaw = remoteBudget.incomeMode.map {
+                merge(
+                    localBudget.incomeMode.rawValue,
+                    $0,
+                    baseBudget?.incomeMode,
+                    target: .budgetSettings(field: "incomeMode"),
+                    label: "预算设置",
+                    field: "收入口径",
+                    value: { .text($0) },
                     report: &report
-                ),
-                incomeMode: BudgetPreferences.IncomeMode(
-                    rawValue: merge(
-                        localBudget?.incomeMode ?? BudgetPreferences.IncomeMode.current.rawValue,
-                        remoteBudget.incomeMode,
-                        baseBudget?.incomeMode,
-                        target: .budgetSettings(field: "incomeMode"),
-                        label: "预算设置",
-                        field: "收入口径",
-                        value: { .text($0) },
-                        report: &report
-                    )
-                ) ?? .current
+                )
+            } ?? localBudget.incomeMode.rawValue
+            report.mergedBudgetSettings = BudgetPreferences(
+                cycleEnabled: cycleEnabled,
+                startDay: startDay,
+                endDay: endDay,
+                incomeMode: BudgetPreferences.IncomeMode(rawValue: incomeModeRaw) ?? .current
             )
         }
 
         if let remotePayroll = remote.payrollSettings {
-            let mode = merge(
-                local.payrollSettings?.salaryTaxMonthMode ?? SalaryTaxMonthMode.current.rawValue,
-                remotePayroll.salaryTaxMonthMode,
-                base?.payrollSettings?.salaryTaxMonthMode,
-                target: .payrollSettings(field: "salaryTaxMonthMode"),
-                label: "工资设置",
-                field: "归属月",
-                value: { .text($0) },
-                report: &report
-            )
+            let localMode = local.payrollSettings?.salaryTaxMonthMode ?? SalaryTaxMonthMode.current.rawValue
+            let mode: String
+            if let remoteMode = remotePayroll.salaryTaxMonthMode {
+                mode = merge(
+                    localMode,
+                    remoteMode,
+                    base?.payrollSettings?.salaryTaxMonthMode,
+                    target: .payrollSettings(field: "salaryTaxMonthMode"),
+                    label: "工资设置",
+                    field: "归属月",
+                    value: { .text($0) },
+                    report: &report
+                )
+            } else {
+                mode = localMode
+            }
+            let localIncludeValue = local.payrollSettings?.includePayroll
+            let localInclude = localIncludeValue ?? true
+            let remoteInclude = remotePayroll.includePayroll
+            let baseInclude = base?.payrollSettings?.includePayroll
+            var includePayroll = localIncludeValue
+            if let remoteInclude {
+                if baseInclude == nil || baseInclude == localInclude {
+                    includePayroll = remoteInclude
+                } else if baseInclude == remoteInclude {
+                    includePayroll = localInclude
+                }
+            }
             report.mergedPayrollSettings = PayrollPreferences(
-                salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: mode) ?? .current
+                salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: mode) ?? .current,
+                includePayroll: includePayroll
             )
         }
     }
@@ -1742,7 +1835,8 @@ enum SyncV2Merge {
             local.oneTimeBonus != remote.oneTimeBonus ||
             local.socialInsurance != remote.socialInsurance ||
             local.tax != remote.tax ||
-            local.taxRate != remote.taxRate
+            local.taxRate != remote.taxRate ||
+            local.taxManual != (remote.taxManual ?? local.taxManual)
     }
 
     private static func bonusDiffers(_ local: AnnualBonus, from remote: SyncSnapshot.BonusDTO) -> Bool {
@@ -1764,7 +1858,8 @@ enum SyncV2Merge {
         label: String,
         field: String,
         value: (T) -> SyncConflictValue,
-        report: inout SyncMergeReport
+        report: inout SyncMergeReport,
+        blank: (T) -> Bool = { _ in false }
     ) -> T {
         if local == remote { return local }
         func appendConflict() {
@@ -1778,12 +1873,39 @@ enum SyncV2Merge {
             ))
         }
         guard let base else {
+            if blank(local) && !blank(remote) { return remote }
+            if blank(remote) && !blank(local) { return local }
             appendConflict()
             return local
         }
         if local == base { return remote }
         if remote == base { return local }
         appendConflict()
+        return local
+    }
+
+    private static func mergeTaxManual(_ local: Bool, _ remote: Bool?, _ base: Bool?) -> Bool {
+        guard let remote else { return local }
+        if remote == local { return local }
+        guard let base else { return local || remote }
+        if local == base { return remote }
+        if remote == base { return local }
+        return local
+    }
+
+    private static func mergeCategoryMeta<T: Equatable>(
+        _ local: T,
+        _ remote: T,
+        _ base: T?,
+        isBlank: (T) -> Bool
+    ) -> T {
+        if local == remote { return local }
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+            return local
+        }
+        if isBlank(local) && !isBlank(remote) { return remote }
         return local
     }
 

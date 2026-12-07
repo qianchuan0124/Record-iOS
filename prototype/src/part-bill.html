@@ -2,7 +2,7 @@
   <div class="group-head">
     <span class="group-num">01</span>
     <h2>账单</h2>
-    <p>高频入口 · 月度账单、记账、筛选与编辑</p>
+    <p>高频入口 · 月度账单、记账、筛选、待确认识别</p>
   </div>
   <div class="screens">
 
@@ -68,9 +68,10 @@
           </div>
         </div>
 
+        <div style="position:absolute;right:12px;bottom:94px;z-index:4;display:flex;align-items:center;gap:6px;height:42px;padding:0 14px;border-radius:999px;background:linear-gradient(135deg,var(--brand-light),var(--brand-deep));color:#fff;box-shadow:0 8px 18px rgba(92,75,196,.35);font-size:12px;font-weight:600"><svg class="ico" style="width:16px;height:16px"><use href="#i-download"/></svg>待确认 3</div>
         {{TABS:bill}}
       </div>
-      <figcaption><b>账单首页 <span class="tagline">默认 Tab</span></b>沿用桌面版「按月 + 按天分组」的结构；顶部固定本月收支结余，点月份标题呼出月份面板，右上角进入搜索与筛选。底部中央「＋」是全局唯一的记账入口。</figcaption>
+      <figcaption><b>账单首页 <span class="tagline">默认 Tab</span></b>沿用桌面版「按月 + 按天分组」的结构；顶部固定本月收支结余，点月份标题呼出月份面板，右上角进入搜索与筛选。底部中央「＋」是全局唯一的记账入口；有识别结果时右侧出现可拖动的「待确认」悬浮按钮。</figcaption>
     </figure>
 
     <figure>
@@ -129,7 +130,7 @@
             <div class="it"><span class="cat-img" style="--c:#8B5CF6;--bgc:#F1EBFE"><i class="glyph glyph-study_icon"></i></span><span>学习</span></div>
             <div class="it"><span class="cat-img" style="--c:#06B6D4;--bgc:#E4F8FB"><i class="glyph glyph-entertainment_icon"></i></span><span>娱乐</span></div>
             <div class="it"><span class="cat-img" style="--c:#64748B;--bgc:#EEF1F5"><i class="glyph glyph-other_icon"></i></span><span>工作</span></div>
-            <div class="it"><span class="cat-img" style="--c:#94A3B8;--bgc:#F1F3F6"><i class="glyph glyph-other_icon"></i></span><span>其他</span></div>
+            <div class="it"><span class="cat-img" style="--c:#8A6A4F;--bgc:#F4ECE7"><i class="glyph glyph-other_icon"></i></span><span>其他</span></div>
           </div>
           <div class="chips" style="margin-top:10px">
             <span class="chip on"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>三餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>早餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>中餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>晚餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>买菜</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>水果</span>
@@ -289,5 +290,94 @@
       <figcaption><b>筛选 <span class="tagline">条件面板</span></b>桌面版筛选是一排按钮 + 浮层，手机上收敛到一个面板：类型、分类多选、金额区间、关键字、时间范围。应用后停留在账单页并在顶部显示条件标签。</figcaption>
     </figure>
 
+
+    <figure>
+      <div class="phone">
+        {{SB}}
+        <div class="nav"><span class="link">取消</span><span class="nav-title">待确认账单</span><span class="link" style="color:var(--exp)">清空</span></div>
+        <div class="body" style="padding-top:6px">
+          <div class="t115 muted" style="padding:2px 2px 10px">来自录屏识别，请核对后添加</div>
+
+          <div class="card" style="padding:12px;margin-bottom:10px">
+            <div class="flexb">
+              <span class="chip" style="padding:4px 9px;font-size:11px"><svg class="ico" style="width:13px;height:13px"><use href="#i-cal"/></svg>12月7日 12:30</span>
+              <svg class="ico sm" style="color:var(--exp)"><use href="#i-trash"/></svg>
+            </div>
+            <div class="flexb" style="margin-top:9px">
+              <span class="t115 muted">金额</span>
+              <span style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">128.00</span>
+            </div>
+            <div class="hstack" style="gap:7px;margin-top:8px">
+              <span class="chip" style="padding:4px 9px;font-size:11px">餐饮</span>
+              <span class="chip" style="padding:4px 9px;font-size:11px">午餐</span>
+            </div>
+            <div class="searchbar" style="margin-top:8px">公司楼下</div>
+          </div>
+
+          <div class="card" style="padding:12px;margin-bottom:10px">
+            <div class="flexb">
+              <span class="chip" style="padding:4px 9px;font-size:11px"><svg class="ico" style="width:13px;height:13px"><use href="#i-cal"/></svg>12月7日 08:15</span>
+              <svg class="ico sm" style="color:var(--exp)"><use href="#i-trash"/></svg>
+            </div>
+            <div class="flexb" style="margin-top:9px">
+              <span class="t115 muted">金额</span>
+              <span style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">56.00</span>
+            </div>
+            <div class="hstack" style="gap:7px;margin-top:8px">
+              <span class="chip" style="padding:4px 9px;font-size:11px">交通</span>
+              <span class="chip" style="padding:4px 9px;font-size:11px">打车</span>
+            </div>
+            <div class="searchbar" style="margin-top:8px">加班打车回家</div>
+          </div>
+
+          <div class="note">识别结果先进入待确认，不会自动写入账单；与已有记录重复时自动跳过。修改分类后，下次识别会优先使用相同备注的分类。</div>
+        </div>
+        <div style="padding:10px 16px 24px;border-top:1px solid var(--border);background:var(--surface)">
+          <div class="btn primary">确认添加 2 笔</div>
+        </div>
+      </div>
+      <figcaption><b>待确认账单 <span class="tagline">识别后先核对</span></b>图片 / 录屏识别完成后先进入这里，可改时间、金额、分类和备注，确认后才写入正式账单。重复判断优先用「分钟 + 金额 + 分类 + 备注」精确匹配；只有日期没有时间的历史记录按自然日兜底，避免误判。</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="under">
+          <div class="under-nav"></div>
+          <div class="under-block"></div>
+          <div class="under-row"></div><div class="under-row"></div><div class="under-row"></div>
+        </div>
+        <div class="sheet-scrim"></div>
+        <div class="sheet" style="height:520px">
+          <div class="grabber"></div>
+          <div class="sheet-head"><span class="link">关闭</span><span class="st">选择识别来源</span><span style="width:30px"></span></div>
+          <div class="sheet-body">
+            <div class="group-card">
+              <div class="field" style="padding:11px 12px;align-items:flex-start">
+                <div class="hstack" style="gap:12px;min-width:0">
+                  <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,var(--brand-soft),var(--track));display:grid;place-items:center;color:var(--brand)"><svg class="ico" style="width:22px;height:22px"><use href="#i-video"/></svg></div>
+                  <div>
+                    <div class="hstack" style="gap:6px"><span class="t14 b600">录屏识别</span><span class="tag" style="color:var(--brand);background:var(--brand-soft)">最新</span></div>
+                    <div class="t115 muted" style="margin-top:4px">3 笔 · 2026/12/7 12:30</div>
+                  </div>
+                </div>
+                <svg class="ico xs chev"><use href="#i-chev"/></svg>
+              </div>
+              <div class="field" style="padding:11px 12px;align-items:flex-start">
+                <div class="hstack" style="gap:12px;min-width:0">
+                  <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,#FDEBF5,#F7F8FB);display:grid;place-items:center;color:#EC4899"><svg class="ico" style="width:22px;height:22px"><use href="#i-photo"/></svg></div>
+                  <div>
+                    <div class="t14 b600">相册导入</div>
+                    <div class="t115 muted" style="margin-top:4px">1 笔 · 2026/12/6 21:08</div>
+                  </div>
+                </div>
+                <svg class="ico xs chev"><use href="#i-chev"/></svg>
+              </div>
+            </div>
+            <div class="note">有多个未处理来源时先选一份进入核对；左滑可删除来源。确认后的来源会标记为「已处理」，不再出现在待确认按钮里。</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>选择识别来源 <span class="tagline">多来源</span></b>从相册、录屏或快捷指令识别后可能积压多份结果；先选来源再核对，避免不同账单混在一张清单里。来源级别可单独删除，不影响正式账单。</figcaption>
+    </figure>
   </div>
 </section>

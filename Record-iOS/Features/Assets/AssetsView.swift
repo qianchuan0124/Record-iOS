@@ -35,6 +35,18 @@ private enum BudgetMonthTab: Int, CaseIterable, Identifiable {
     }
 }
 
+private enum PayrollYearOption: Hashable {
+    case all
+    case year(Int)
+
+    var title: String {
+        switch self {
+        case .all: L10n.Assets.allYears
+        case .year(let year): "\(year)年"
+        }
+    }
+}
+
 struct AssetsView: View {
     @State private var didHandleLaunchArgs = false
     @Environment(\.modelContext) private var context
@@ -47,7 +59,8 @@ struct AssetsView: View {
     @Query private var records: [RecordItem]
 
     @State private var mode: AssetMode = .budget
-    @State private var selectedPayrollYear: Int? = nil
+    @State private var selectedPayrollYear: Int? = Calendar.current.component(.year, from: Date())
+    @State private var showPayrollYearWheel = false
     @State private var orderedDeposits: [DepositRecord] = []
     @State private var showDepositEditor = false
     @State private var showSalaryEditor = false
@@ -60,6 +73,7 @@ struct AssetsView: View {
     @State private var editingBudget: BudgetItem?
     @State private var deleteRequest: DeleteRequest?
     @State private var budgetPreferences = BudgetPreferences.load()
+    @State private var payrollPreferences = PayrollPreferences.load()
     @State private var budgetMonthTab: BudgetMonthTab = .current
     @State private var showBudgetSettings = false
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
@@ -86,8 +100,9 @@ struct AssetsView: View {
 
     private var payrollYears: [Int] {
         let calendar = Calendar.current
-        return Array(Set(allPayrollEntries.map { calendar.component(.year, from: $0.date) }))
-            .sorted(by: >)
+        var years = Set(allPayrollEntries.map { calendar.component(.year, from: $0.date) })
+        years.insert(calendar.component(.year, from: Date()))
+        return years.sorted(by: >)
     }
 
     private var payrollEntries: [PayrollEntry] {
@@ -152,6 +167,22 @@ struct AssetsView: View {
             .filter { $0.date >= range.lowerBound && $0.date <= range.upperBound }
             .reduce(0) { $0 + $1.netPay }
         return salaryIncome + bonusIncome
+    }
+
+    private var includePayrollInOverview: Bool {
+        payrollPreferences.includePayroll ?? true
+    }
+
+    private var includePayrollBinding: Binding<Bool> {
+        Binding(
+            get: { includePayrollInOverview },
+            set: { value in
+                var updated = payrollPreferences
+                updated.includePayroll = value
+                payrollPreferences = updated
+                updated.save()
+            }
+        )
     }
 
     private var availableBudget: Double {
@@ -231,6 +262,7 @@ struct AssetsView: View {
         .onAppear {
             if orderedDeposits.isEmpty { orderedDeposits = sortedDeposits }
             budgetPreferences = BudgetPreferences.load()
+            payrollPreferences = PayrollPreferences.load()
         }
         .onChange(of: budgetPreferences) { _, value in
             value.save()
@@ -238,6 +270,10 @@ struct AssetsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .budgetPreferencesDidChange)) { _ in
             let loaded = BudgetPreferences.load()
             if loaded != budgetPreferences { budgetPreferences = loaded }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .payrollPreferencesDidChange)) { _ in
+            let loaded = PayrollPreferences.load()
+            if loaded != payrollPreferences { payrollPreferences = loaded }
         }
         .onChange(of: deposits.count) { _, _ in
             orderedDeposits = sortedDeposits
@@ -278,6 +314,14 @@ struct AssetsView: View {
         #endif
         .sheet(isPresented: $showDepositEditor) { DepositEditorView() }
         .sheet(item: $editingDeposit) { DepositEditorView(editing: $0) }
+        .sheet(isPresented: $showPayrollYearWheel) {
+            WheelPickerSheet(
+                title: L10n.Common.selectYear,
+                options: payrollYearOptions,
+                selection: payrollYearSelection,
+                label: { $0.title }
+            )
+        }
         .sheet(isPresented: $showSalaryEditor) { SalaryEditorView() }
         .sheet(item: $editingSalary) { SalaryEditorView(editing: $0) }
         .sheet(isPresented: $showBonusEditor) { BonusEditorView() }
@@ -496,6 +540,24 @@ struct AssetsView: View {
         .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border, lineWidth: 1) }
     }
 
+    private var payrollYearOptions: [PayrollYearOption] {
+        [.all] + payrollYears.map(PayrollYearOption.year)
+    }
+
+    private var payrollYearSelection: Binding<PayrollYearOption> {
+        Binding(
+            get: {
+                selectedPayrollYear.map(PayrollYearOption.year) ?? .all
+            },
+            set: { option in
+                switch option {
+                case .all: selectedPayrollYear = nil
+                case .year(let year): selectedPayrollYear = year
+                }
+            }
+        )
+    }
+
     private var salarySection: some View {
         VStack(spacing: 12) {
             HStack(spacing: 0) {
@@ -509,19 +571,22 @@ struct AssetsView: View {
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.border, lineWidth: 1) }
 
-            HStack {
+            HStack(spacing: 8) {
                 Text(L10n.Assets.payrollList)
                     .font(.system(size: 13, weight: .semibold))
-                Spacer()
-                Menu {
-                    Button(L10n.Assets.allYears) {
-                        selectedPayrollYear = nil
-                    }
-                    ForEach(payrollYears, id: \.self) { year in
-                        Button("\(year)年") {
-                            selectedPayrollYear = year
-                        }
-                    }
+                Picker("", selection: includePayrollBinding) {
+                    Text(L10n.Assets.payrollIncludeOn).tag(true)
+                    Text(L10n.Assets.payrollIncludeOff).tag(false)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.mini)
+                .labelsHidden()
+                .tint(Theme.income)
+                .frame(width: 112)
+                .accessibilityLabel(L10n.Assets.payrollInclude)
+                Spacer(minLength: 6)
+                Button {
+                    showPayrollYearWheel = true
                 } label: {
                     HStack(spacing: 4) {
                         Text(selectedPayrollYear.map { "\($0)年" } ?? L10n.Assets.allYears)
@@ -535,6 +600,7 @@ struct AssetsView: View {
                     .background(Theme.surface, in: Capsule())
                     .overlay { Capsule().stroke(Theme.border, lineWidth: 1) }
                 }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 2)
 
@@ -1517,6 +1583,15 @@ private struct SalaryEditorView: View {
         (Double(base) ?? 0) + (Double(overtime) ?? 0) + (Double(bonus) ?? 0)
     }
 
+    private var editingInputsUnchanged: Bool {
+        guard let editing else { return false }
+        return date == editing.date &&
+            abs((Double(base) ?? 0) - editing.baseSalary) < 0.005 &&
+            abs((Double(overtime) ?? 0) - editing.overtimePay) < 0.005 &&
+            abs((Double(bonus) ?? 0) - editing.oneTimeBonus) < 0.005 &&
+            abs((Double(social) ?? 0) - editing.socialInsurance) < 0.005
+    }
+
     private var taxInput: SalaryTaxInput {
         SalaryTaxInput(
             date: date,
@@ -1728,11 +1803,18 @@ private struct SalaryEditorView: View {
                 overtime = String(format: "%.2f", editing.overtimePay)
                 bonus = String(format: "%.2f", editing.oneTimeBonus)
                 social = String(format: "%.2f", editing.socialInsurance)
+                if editing.taxManual {
+                    taxResult = SalaryTaxResult(tax: editing.tax, taxRate: editing.taxRate, netPay: editing.netPay)
+                } else {
+                    recalculateTax()
+                }
             } else if let last = salaries.first {
                 base = String(format: "%.2f", last.baseSalary)
                 social = String(format: "%.2f", last.socialInsurance)
+                recalculateTax()
+            } else {
+                recalculateTax()
             }
-            recalculateTax()
         }
         .onChange(of: date) { _, _ in
             recalculateTax()
@@ -1853,11 +1935,17 @@ private struct SalaryEditorView: View {
             from: nil,
             for: nil
         )
-        recalculateTax()
+        if !(editing?.taxManual == true && editingInputsUnchanged) {
+            recalculateTax()
+        }
     }
 
     private func save() {
         guard gross > 0 else { return }
+        if let editing, editing.taxManual, editingInputsUnchanged {
+            dismiss()
+            return
+        }
         let result = recalculateTax()
         if let editing {
             editing.date = date
@@ -1867,6 +1955,7 @@ private struct SalaryEditorView: View {
             editing.socialInsurance = Double(social) ?? 0
             editing.taxRate = result.taxRate
             editing.tax = result.tax
+            editing.taxManual = false
             editing.updatedAt = .now
         } else {
             context.insert(SalaryRecord(

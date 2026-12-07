@@ -38,6 +38,7 @@ enum DesktopSnapshot {
 
     private struct DesktopPayrollSettings: Decodable {
         var salaryTaxMonthMode: String?
+        var includePayroll: Bool?
     }
 
     struct BackupInfo {
@@ -236,7 +237,11 @@ enum DesktopSnapshot {
         }
 
         if tableExists(db, "salary_record") {
-            try rows(db, "SELECT date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate FROM salary_record WHERE isDeleted = 0") { stmt in
+            let hasTaxManual = columns(db, "salary_record").contains("taxManual")
+            let salarySql = hasTaxManual
+                ? "SELECT date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate, taxManual FROM salary_record WHERE isDeleted = 0"
+                : "SELECT date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate FROM salary_record WHERE isDeleted = 0"
+            try rows(db, salarySql) { stmt in
                 let date = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)) / 1000)
                 let baseSalary = sqlite3_column_double(stmt, 1)
                 let overtimePay = sqlite3_column_double(stmt, 2)
@@ -244,6 +249,7 @@ enum DesktopSnapshot {
                 let socialInsurance = sqlite3_column_double(stmt, 4)
                 let tax = sqlite3_column_double(stmt, 5)
                 let taxRate = sqlite3_column_double(stmt, 6)
+                let taxManual = hasTaxManual && sqlite3_column_int(stmt, 7) != 0
                 context.insert(SalaryRecord(
                     date: date,
                     baseSalary: baseSalary,
@@ -252,6 +258,7 @@ enum DesktopSnapshot {
                     socialInsurance: socialInsurance,
                     tax: tax,
                     taxRate: taxRate,
+                    taxManual: taxManual,
                     syncID: SyncStableID.salary(
                         date: date,
                         baseSalary: baseSalary,
@@ -298,26 +305,39 @@ enum DesktopSnapshot {
         }
 
         if tableExists(db, "app_setting") {
+            let currentBudget = BudgetPreferences.load()
             try rows(db, "SELECT value FROM app_setting WHERE key = 'budget' LIMIT 1") { stmt in
                 let raw = text(stmt, 0)
                 guard let data = raw.data(using: .utf8),
                       let value = try? JSONDecoder().decode(DesktopBudgetSettings.self, from: data) else { return }
                 BudgetPreferences(
-                    cycleEnabled: value.cycleEnabled ?? false,
-                    startDay: value.startDay ?? 26,
-                    endDay: value.endDay ?? 25,
-                    incomeMode: BudgetPreferences.IncomeMode(rawValue: value.incomeMode ?? "current") ?? .current
+                    cycleEnabled: value.cycleEnabled ?? currentBudget.cycleEnabled,
+                    startDay: value.startDay ?? currentBudget.startDay,
+                    endDay: value.endDay ?? currentBudget.endDay,
+                    incomeMode: value.incomeMode.flatMap { BudgetPreferences.IncomeMode(rawValue: $0) } ?? currentBudget.incomeMode
                 ).save()
             }
 
+            let currentPayroll = PayrollPreferences.load()
+            var salaryTaxMonthMode = currentPayroll.salaryTaxMonthMode
+            var includePayroll = currentPayroll.includePayroll
             try rows(db, "SELECT value FROM app_setting WHERE key = 'payroll' LIMIT 1") { stmt in
                 let raw = text(stmt, 0)
                 guard let data = raw.data(using: .utf8),
                       let value = try? JSONDecoder().decode(DesktopPayrollSettings.self, from: data) else { return }
-                PayrollPreferences(
-                    salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: value.salaryTaxMonthMode ?? "current") ?? .current
-                ).save()
+                salaryTaxMonthMode = value.salaryTaxMonthMode.flatMap { SalaryTaxMonthMode(rawValue: $0) } ?? salaryTaxMonthMode
+                includePayroll = value.includePayroll ?? includePayroll
             }
+            try rows(db, "SELECT value FROM app_setting WHERE key = 'overview' LIMIT 1") { stmt in
+                let raw = text(stmt, 0)
+                guard let data = raw.data(using: .utf8),
+                      let value = try? JSONDecoder().decode(DesktopPayrollSettings.self, from: data) else { return }
+                includePayroll = value.includePayroll ?? includePayroll
+            }
+            PayrollPreferences(
+                salaryTaxMonthMode: salaryTaxMonthMode,
+                includePayroll: includePayroll
+            ).save()
         }
 
         try restoreCategories(near: dbURL, recordCategories: recordCategories, context: context)
@@ -344,7 +364,7 @@ enum DesktopSnapshot {
                     icon: CategoryPalette.icon(name),
                     colorHex: CategoryPalette.hex(name),
                     order: index * 100,
-                    isSystem: true,
+                    isSystem: CategorySeed.entries.contains { $0.name == name && $0.parent == nil },
                     syncID: SyncStableID.category(name: name, parent: nil),
                     originPlatform: SyncPlatform.desktop.rawValue
                 ))
@@ -358,7 +378,7 @@ enum DesktopSnapshot {
                         colorHex: CategoryPalette.hex(childName),
                         order: index * 100 + childIndex + 1,
                         parentName: name,
-                        isSystem: true,
+                        isSystem: CategorySeed.entries.contains { $0.name == childName && $0.parent == name },
                         syncID: SyncStableID.category(name: childName, parent: name),
                         originPlatform: SyncPlatform.desktop.rawValue
                     ))

@@ -16,9 +16,9 @@
     </div>
 
     <div class="decision">
-      <h3><span class="idx">03</span>同步：文件夹 JSON + Excel</h3>
+      <h3><span class="idx">03</span>同步：文件夹 JSON v2 + Excel</h3>
       <p>移动端把 JSON 快照写入 iCloud Drive / OneDrive / 本地目录；桌面端继续用 Excel 全量导入导出，也支持恢复桌面 `.db` 快照。</p>
-      <div class="rec"><b>实现要点：</b>JSON 包含账单、预算、工资、奖金、存款、分类和手动银行；Excel 先预览再选合并/覆盖。</div>
+      <div class="rec"><b>实现要点：</b>v2 快照按稳定 ID 合并，不再整库覆盖；同字段冲突逐项选择，合并前自动备份本机。新增字段必须可选，避免旧客户端整份解码失败。</div>
     </div>
 
     <div class="decision">
@@ -56,7 +56,25 @@
       <p>不做应用锁；只支持竖屏；最低 iOS 18；SwiftUI + SwiftData + Swift Charts。</p>
       <div class="rec"><b>已落地：</b>设置页无安全分组，原型全部 390×844 竖屏。</div>
     </div>
+
+    <div class="decision">
+      <h3><span class="idx">10</span>识别结果：先待确认，再入账</h3>
+      <p>图片 / 录屏 / 快捷指令识别出的账单先进入「待确认账单」，可改时间、金额、分类和备注；确认后才写入正式账单。</p>
+      <div class="rec"><b>去重口径：</b>优先按分钟 + 金额 + 分类 + 备注精确匹配；历史记录只有日期时按自然日兜底，避免把不同时间的同类消费误判为重复。</div>
+    </div>
+
+    <div class="decision">
+      <h3><span class="idx">11</span>场景识别 + AI 分类</h3>
+      <p>设置中保留「导入和识别结果」与「AI 账单分类」；点开识别记录进入「识别详情」，可看原图/录屏、AI 校正和逐笔结果，AI 仅作为可选能力，不改变本地识别原始结果。</p>
+      <div class="rec"><b>隐私边界：</b>API Key 只存本机 Keychain；启用后账单文字、商户和金额才会发送到用户配置的接口，默认关闭。</div>
+    </div>
+
+    <div class="decision">
+      <h3><span class="idx">12</span>工资计入总览开关</h3>
+      <p>工资页增加「计入 / 不计入」开关，只影响账单月收入与收入分析；预算页可用预算仍按原有工资收入口径计算。</p>
+      <div class="rec"><b>默认：</b>工资页默认当前自然年，仍可切换其他年份或全部年份。</div>
+    </div>
   </div>
 </section>
 
-<footer class="board-foot">静态原型 · 数据均为示意 · 交互说明见每屏下方注释 · 更新于 2026-11-26</footer>
+<footer class="board-foot">静态原型 · 数据均为示意 · 交互说明见每屏下方注释 · 更新于 2026-12-07</footer>

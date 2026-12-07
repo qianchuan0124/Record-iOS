@@ -22,6 +22,7 @@
 "common_income" = "收入";
 "common_expense" = "支出";
 "common_year_unit" = "年";
+"common_select_year" = "选择年份";
 "common_uncategorized" = "未分类";
 "common_add_remark" = "添加备注";
 "common_count_in_budget" = "计入预算";
@@ -144,6 +145,9 @@
 "assets_group_by_bank" = "按银行分组";
 "assets_sort_by_time" = "按时间排序";
 "assets_payroll_list" = "薪酬记录";
+"assets_payroll_include" = "计入总览";
+"assets_payroll_include_on" = "计入";
+"assets_payroll_include_off" = "不计入";
 "assets_sort" = "排序";
 "assets_drag_to_sort" = "长按拖动排序";
 "assets_swipe_drag_hint" = "长按拖动排序 · 左滑更新/删除";

@@ -12,6 +12,8 @@ python3 "$ROOT/build.py"
 for group in bill analysis payroll deposit settings; do
   height=2200
   [ "$group" = "deposit" ] && height=1250
+  [ "$group" = "bill" ] && height=3500
+  [ "$group" = "settings" ] && height=4100
   "$CHROME" --headless=new --disable-gpu --hide-scrollbars \
     --window-size=1500,$height --force-device-scale-factor=2 \
     --screenshot="$OUT/$group.png" \

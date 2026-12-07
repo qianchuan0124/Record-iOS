@@ -13,6 +13,7 @@ enum CategoryPalette {
         case "学习": "8B5CF6"
         case "金融": "14B8A6"
         case "快递": "64748B"
+        case "其他": "8A6A4F"
         default: "94A3B8"
         }
     }
@@ -22,7 +23,7 @@ enum CategoryPalette {
         "F97316", "0EA5E9", "A855F7", "22C55E", "E11D48",
         "EAB308", "14B8A6", "6366F1", "84CC16", "F43F5E",
         "06B6D4", "8B5CF6", "F59E0B", "10B981", "3B82F6",
-        "EC4899", "64748B", "94A3B8", "EF4444", "FF7A45"
+        "EC4899", "64748B", "8B7E74", "EF4444", "FF7A45"
     ]
 
     static func uniqueHexes(for names: [String]) -> [String: String] {
@@ -77,6 +78,7 @@ enum CategoryPalette {
         case "学习": Color(light: 0x8B5CF6, dark: 0xA98BFF)
         case "金融": Color(light: 0x14B8A6, dark: 0x3FD6C6)
         case "快递": Color(light: 0x64748B, dark: 0x93A1B5)
+        case "其他": Color(light: 0x8A6A4F, dark: 0xC9A184)
         default: Color(light: 0x94A3B8, dark: 0x8C97A8)
         }
     }

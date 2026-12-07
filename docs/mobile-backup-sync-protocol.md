@@ -87,7 +87,8 @@ record-scene-records.json
     "incomeMode": "current"
   },
   "payrollSettings": {
-    "salaryTaxMonthMode": "current"
+    "salaryTaxMonthMode": "current",
+    "includePayroll": true
   },
   "sceneProfiles": [],
   "sceneSamples": {},
@@ -113,7 +114,7 @@ record-scene-records.json
 | `bonuses` | `BonusDTO[]` | 是 | 年终奖 |
 | `budgets` | `BudgetDTO[]` | 是 | 预算项 |
 | `budgetSettings` | `BudgetSettingsDTO` | 否 | 预算周期/收入口径；老快照可以没有 |
-| `payrollSettings` | `PayrollSettingsDTO` | 否 | 工资算税配置；老快照可以没有 |
+| `payrollSettings` | `PayrollSettingsDTO` | 否 | 工资算税配置与总览开关；老快照可以没有 |
 | `sceneProfiles` | `SceneRecognitionProfile[]` | 否 | 用户自建场景策略；公共远端策略不写入；老快照可以没有 |
 | `sceneSamples` | `map<UUID, SceneStoredSample>` | 否 | 场景识别样本；老快照可以没有 |
 | `tombstones` | `TombstoneDTO[]` | 否 | v2 删除墓碑；老快照可以没有 |
@@ -212,8 +213,9 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 | `socialInsurance` | double | 五险一金 |
 | `tax` | double | 个税 |
 | `taxRate` | double | 税率百分数值 |
+| `taxManual` | bool? | 是否为手动个税；缺失时保留本机值，新增记录缺省 `false` |
 
-净收入由 App 按 `max(0, baseSalary + overtimePay + oneTimeBonus - socialInsurance - tax)` 计算，快照不存净收入。
+净收入由 App 按 `max(0, baseSalary + overtimePay + oneTimeBonus - socialInsurance - tax)` 计算，快照不存净收入。`taxManual` 与桌面端 `salary_record.taxManual` 对齐，跨端保留手动个税状态。
 
 ### 4.6 BonusDTO
 
@@ -243,14 +245,20 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 ### 4.9 PayrollSettingsDTO
 
 ```json
-{ "salaryTaxMonthMode": "current" }
+{
+  "salaryTaxMonthMode": "current",
+  "includePayroll": true
+}
 ```
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `salaryTaxMonthMode` | string | `current`（按发薪当月）或 `previous`（按发薪月的上一个归属月） |
+| `salaryTaxMonthMode` | string? | `current`（按发薪当月）或 `previous`（按发薪月的上一个归属月） |
+| `includePayroll` | bool? | 是否将工资/年终奖计入总览与收入分析；缺省按 `true` |
 
-工资日期在桌面端和移动端都表示发薪日；`previous` 模式下，1 月发薪归属上一年 12 月。该字段可选，缺省按 `current`。
+工资日期在桌面端和移动端都表示发薪日；`previous` 模式下，1 月发薪归属上一年 12 月。读取时两个字段均为可选，缺失时保留本机当前值；未设置 `includePayroll` 时不能导出成 `true`，否则会覆盖另一端的关闭状态。
+
+兼容旧版 iOS：旧版把 `salaryTaxMonthMode` 视为 `PayrollSettingsDTO` 的必填字段。桌面端只要输出 `payrollSettings` 对象，就必须带 `salaryTaxMonthMode`；没有 `payroll` 设置时写默认 `current`，不能只输出 `{ "includePayroll": false }`，否则旧版 iOS 解码整份快照会抛 `keyNotFound`，导致合并/恢复失败。
 
 ## 5. 预算配置的备份方式
 
@@ -284,7 +292,7 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 预算项本身写入顶层 `budgets` 数组，与 `budgetSettings` 分开：
 
 - `budgets`：预算项名称和金额
-- `budgetSettings`：预算周期和收入口径
+- `budgetSettings`：预算周期和收入口径；子字段均可缺失，缺失时保留本机当前值
 
 ### 5.3 恢复快照
 
@@ -321,10 +329,12 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 本机存放在 `UserDefaults`：
 
 - key：`record.payroll.preferences.v1`
-- 字段：`salaryTaxMonthMode`（`current` / `previous`）
+- 字段：`salaryTaxMonthMode`（`current` / `previous`）、`includePayroll`（bool）
 - 与预算配置相同，写入快照顶层 `payrollSettings`；恢复时存在该字段才覆盖，缺失时保留当前配置。
 
 工资算税使用累计预扣预缴税率表；工资日期是发薪日，算税月份由该配置决定。年终奖使用全年一次性奖金单独税率表，不受该配置影响。
+
+`includePayroll` 当前影响账单页「本月收入」和收入分析；预算页的可用预算仍按本机工资/年终奖计算，不受该开关影响。
 
 ### 5.6 银行目录
 
@@ -391,11 +401,13 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 | `categories[]` | `category-custom.json` | 按 `parentName` 重建分类树 |
 | `customBanks[]` | `deposit_bank` | 只同步手动银行；内置银行由移动端本地维护；`colorHex`/`order` 映射桌面颜色和排序 |
 | `deposits[]` | `deposit_record` | `bankName` 关联内置银行或 `deposit_bank` 自定义银行 |
-| `salaries[]` | `salary_record` | 净收入按移动端公式计算，不单独存 netPay |
+| `salaries[]` | `salary_record` | 净收入按移动端公式计算，不单独存 netPay；`taxManual` 对齐桌面手动个税标记 |
 | `bonuses[]` | `annual_bonus` | 金额、个税、税率 |
 | `budgets[]` | `budget_item` | 名称 + 金额 |
 | `budgetSettings` | `app_setting` 的 `key = 'budget'` | 字段名与移动端一致 |
-| `payrollSettings` | `app_setting` 的 `key = 'payroll'` | `salaryTaxMonthMode`；桌面端导出、移动端读取 |
+| `payrollSettings` | `app_setting` 的 `key = 'payroll'` / `overview` | `salaryTaxMonthMode`、`includePayroll`；桌面端导出、移动端读取 |
+| 分类 `parentName` / `isArchived` | 移动端本地值优先 | 桌面快照不覆盖手机已设置的父分类/归档；`icon` / `colorHex` / `order` 仍三方合并 |
+| 空银行名 | 跳过新增并保留本机名称 | 避免空名银行重新进入本机或覆盖已有银行 |
 
 桌面端导入移动端 JSON 时：
 
@@ -411,6 +423,7 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 - 读取 `app_setting` 中 `key = 'budget'` 的 JSON，映射到 `budgetSettings`；
 - 读取 `app_setting` 中 `key = 'payroll'` 的 JSON，映射到 `payrollSettings`；
 - 读取 `.db` 同名的 `.categories.json` 侧车；
+- 读取 `salary_record.taxManual`（旧库无此列时按 `false`）；
 - 不读取 `latest.json`。
 
 业务数据按整库覆盖；银行目录例外：内置银行保留本地，自定义银行按快照覆盖。完整恢复顺序见第 5.3 节和桌面端协议第 6 节。
@@ -555,7 +568,7 @@ hardware: {
 - 本地和远端按 `id` 合并，保留 `updatedAt` 更新的版本。
 - `tombstones` 按 `id` 合并，保留更晚的 `deletedAt`；只保留最近 90 天。
 - 如果记录 `updatedAt <= deletedAt`，视为已删除。
-- 合并后按指纹去重：`分钟时间 | 金额 | 分类 | 子分类`；同一指纹保留 `updatedAt` 更新的记录。
+- pending 文件合并按指纹去重：`分钟时间 | 金额（两位小数） | typeRaw | 归一化 remark`；分类/子分类不参与该文件指纹。同一指纹保留 `updatedAt` 更新的记录。
 - 排序：按账单日期倒序。
 - 当前没有独立加密、签名或校验和。
 
@@ -565,6 +578,7 @@ hardware: {
 
 - 待确认账单不会自动进入正式账单；只有点击「确认添加」才写入 SwiftData。
 - 确认后会从待确认文件移除并写入 tombstone。
+- 点击「确认添加」写正式账单前，按 `分钟 + typeRaw + 金额 + 分类 + 子分类 + 归一化备注` 与已有账单去重；如果旧账单只有日期（`00:00:00`）或待确认账单只有日期，则回退到「自然日 + typeRaw + 金额 + 分类 + 子分类 + 归一化备注」匹配，避免旧数据因缺少具体时间被重复导入。
 - 删除单条、清空全部、过滤与正式账单重复的记录，都会写 tombstone。
 - 在悬浮窗口修改后点击取消，会先批量写回待确认文件，再关闭窗口。
 - 版本快照恢复不会覆盖待确认文件。

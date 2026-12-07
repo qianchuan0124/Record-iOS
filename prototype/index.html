@@ -203,7 +203,7 @@ figcaption b{display:block;margin-bottom:3px;font-size:13px;color:var(--text);fo
 .key.fn{background:var(--border-strong);font-size:14px;font-weight:600;color:var(--text2)}
 .key svg{width:20px;height:20px}
 
-.donut{width:168px;height:168px;border-radius:50%;position:relative;margin:6px auto 0;background:conic-gradient(#FF7A45 0 32%,#3B82F6 32% 50%,#EC4899 50% 64%,#10B981 64% 76%,#F59E0B 76% 85%,#8B5CF6 85% 92%,#CBD2DC 92% 100%)}
+.donut{width:168px;height:168px;border-radius:50%;position:relative;margin:6px auto 0;background:conic-gradient(#FF7A45 0 32%,#3B82F6 32% 50%,#EC4899 50% 64%,#10B981 64% 76%,#F59E0B 76% 85%,#8B5CF6 85% 92%,#8A6A4F 92% 100%)}
 .donut::after{content:"";position:absolute;inset:26px;border-radius:50%;background:var(--surface)}
 .donut .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2;gap:2px}
 .donut .center .k{font-size:11px;color:var(--text3)}
@@ -358,6 +358,10 @@ body.only .theme-toggle{display:none}
   <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8 20 20"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/><path d="M19 16.5v3M17.5 18h3"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4.5 17 4.7-4.5 3.2 3 2.4-2.2 4.7 4.2"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="12.5" height="13" rx="2.5"/><path d="m16 10 4.5-2.5v9L16 14"/></symbol>
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6.5h16M7 12h10M10 17.5h4"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
   <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
@@ -383,7 +387,7 @@ body.only .theme-toggle{display:none}
 <header class="board-header">
   <div class="brand"><span class="dot"><img src="icons/01-ledger-glow.svg" alt=""></span>记账清单 <span class="en">Record</span></div>
   <h1>iOS App 原型 <span style="color:var(--text3);font-weight:600">v2</span></h1>
-  <p class="sub">已按当前 SwiftUI 工程同步：使用 01A 新图标、4 Tab + 中央「＋」、资产三段默认预算、全部时间分析、年度版式、工资详情与全量 Excel 导入。23 个界面覆盖账单、分析、资产、设置四条主线。</p>
+  <p class="sub">已按当前 SwiftUI 工程同步：4 Tab + 中央「＋」、资产三段、工资计入开关、待确认账单、场景识别、AI 分类、v2 合并同步、年度版式与全量 Excel 导入。30 个界面覆盖账单、分析、资产、设置四条主线。</p>
   <div class="meta">
     <span class="pill">iPhone 15 · 390 × 844</span>
     <span class="pill">目标 iOS 18+ / SwiftUI</span>
@@ -407,7 +411,7 @@ body.only .theme-toggle{display:none}
   <div class="group-head">
     <span class="group-num">01</span>
     <h2>账单</h2>
-    <p>高频入口 · 月度账单、记账、筛选与编辑</p>
+    <p>高频入口 · 月度账单、记账、筛选、待确认识别</p>
   </div>
   <div class="screens">
 
@@ -473,9 +477,10 @@ body.only .theme-toggle{display:none}
           </div>
         </div>
 
+        <div style="position:absolute;right:12px;bottom:94px;z-index:4;display:flex;align-items:center;gap:6px;height:42px;padding:0 14px;border-radius:999px;background:linear-gradient(135deg,var(--brand-light),var(--brand-deep));color:#fff;box-shadow:0 8px 18px rgba(92,75,196,.35);font-size:12px;font-weight:600"><svg class="ico" style="width:16px;height:16px"><use href="#i-download"/></svg>待确认 3</div>
         <div class="tabbar"><div class="tab on"><svg class="ico"><use href="#i-bill"/></svg><span>账单</span></div><div class="tab"><svg class="ico"><use href="#i-chart"/></svg><span>分析</span></div><div class="tab add"><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div class="tab"><svg class="ico"><use href="#i-bank"/></svg><span>资产</span></div><div class="tab"><svg class="ico"><use href="#i-set"/></svg><span>设置</span></div><div class="homebar"></div></div>
       </div>
-      <figcaption><b>账单首页 <span class="tagline">默认 Tab</span></b>沿用桌面版「按月 + 按天分组」的结构；顶部固定本月收支结余，点月份标题呼出月份面板，右上角进入搜索与筛选。底部中央「＋」是全局唯一的记账入口。</figcaption>
+      <figcaption><b>账单首页 <span class="tagline">默认 Tab</span></b>沿用桌面版「按月 + 按天分组」的结构；顶部固定本月收支结余，点月份标题呼出月份面板，右上角进入搜索与筛选。底部中央「＋」是全局唯一的记账入口；有识别结果时右侧出现可拖动的「待确认」悬浮按钮。</figcaption>
     </figure>
 
     <figure>
@@ -534,7 +539,7 @@ body.only .theme-toggle{display:none}
             <div class="it"><span class="cat-img" style="--c:#8B5CF6;--bgc:#F1EBFE"><i class="glyph glyph-study_icon"></i></span><span>学习</span></div>
             <div class="it"><span class="cat-img" style="--c:#06B6D4;--bgc:#E4F8FB"><i class="glyph glyph-entertainment_icon"></i></span><span>娱乐</span></div>
             <div class="it"><span class="cat-img" style="--c:#64748B;--bgc:#EEF1F5"><i class="glyph glyph-other_icon"></i></span><span>工作</span></div>
-            <div class="it"><span class="cat-img" style="--c:#94A3B8;--bgc:#F1F3F6"><i class="glyph glyph-other_icon"></i></span><span>其他</span></div>
+            <div class="it"><span class="cat-img" style="--c:#8A6A4F;--bgc:#F4ECE7"><i class="glyph glyph-other_icon"></i></span><span>其他</span></div>
           </div>
           <div class="chips" style="margin-top:10px">
             <span class="chip on"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>三餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>早餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>中餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>晚餐</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>买菜</span><span class="chip"><span class="cat-img xs" style="--c:#FF7A45;--bgc:#FFF0E9"><i class="glyph glyph-food_icon"></i></span>水果</span>
@@ -694,6 +699,95 @@ body.only .theme-toggle{display:none}
       <figcaption><b>筛选 <span class="tagline">条件面板</span></b>桌面版筛选是一排按钮 + 浮层，手机上收敛到一个面板：类型、分类多选、金额区间、关键字、时间范围。应用后停留在账单页并在顶部显示条件标签。</figcaption>
     </figure>
 
+
+    <figure>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11l2.2-2.6a3.4 3.4 0 0 0-4.4 0L8 11z"/><path d="M8 5.6c1.7 0 3.3.6 4.6 1.7l1.3-1.6A9.5 9.5 0 0 0 8 3.4c-2.2 0-4.3.8-5.9 2.3l1.3 1.6A7 7 0 0 1 8 5.6z" opacity=".9"/></svg><svg class="battery" viewBox="0 0 26 12"><rect x=".5" y="1" width="21" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="3" width="17" height="6" rx="1.6"/><path d="M23.5 4.6v2.8c1-.4 1.5-1 1.5-1.4s-.5-1-1.5-1.4z"/></svg></span></div>
+        <div class="nav"><span class="link">取消</span><span class="nav-title">待确认账单</span><span class="link" style="color:var(--exp)">清空</span></div>
+        <div class="body" style="padding-top:6px">
+          <div class="t115 muted" style="padding:2px 2px 10px">来自录屏识别，请核对后添加</div>
+
+          <div class="card" style="padding:12px;margin-bottom:10px">
+            <div class="flexb">
+              <span class="chip" style="padding:4px 9px;font-size:11px"><svg class="ico" style="width:13px;height:13px"><use href="#i-cal"/></svg>12月7日 12:30</span>
+              <svg class="ico sm" style="color:var(--exp)"><use href="#i-trash"/></svg>
+            </div>
+            <div class="flexb" style="margin-top:9px">
+              <span class="t115 muted">金额</span>
+              <span style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">128.00</span>
+            </div>
+            <div class="hstack" style="gap:7px;margin-top:8px">
+              <span class="chip" style="padding:4px 9px;font-size:11px">餐饮</span>
+              <span class="chip" style="padding:4px 9px;font-size:11px">午餐</span>
+            </div>
+            <div class="searchbar" style="margin-top:8px">公司楼下</div>
+          </div>
+
+          <div class="card" style="padding:12px;margin-bottom:10px">
+            <div class="flexb">
+              <span class="chip" style="padding:4px 9px;font-size:11px"><svg class="ico" style="width:13px;height:13px"><use href="#i-cal"/></svg>12月7日 08:15</span>
+              <svg class="ico sm" style="color:var(--exp)"><use href="#i-trash"/></svg>
+            </div>
+            <div class="flexb" style="margin-top:9px">
+              <span class="t115 muted">金额</span>
+              <span style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums">56.00</span>
+            </div>
+            <div class="hstack" style="gap:7px;margin-top:8px">
+              <span class="chip" style="padding:4px 9px;font-size:11px">交通</span>
+              <span class="chip" style="padding:4px 9px;font-size:11px">打车</span>
+            </div>
+            <div class="searchbar" style="margin-top:8px">加班打车回家</div>
+          </div>
+
+          <div class="note">识别结果先进入待确认，不会自动写入账单；与已有记录重复时自动跳过。修改分类后，下次识别会优先使用相同备注的分类。</div>
+        </div>
+        <div style="padding:10px 16px 24px;border-top:1px solid var(--border);background:var(--surface)">
+          <div class="btn primary">确认添加 2 笔</div>
+        </div>
+      </div>
+      <figcaption><b>待确认账单 <span class="tagline">识别后先核对</span></b>图片 / 录屏识别完成后先进入这里，可改时间、金额、分类和备注，确认后才写入正式账单。重复判断优先用「分钟 + 金额 + 分类 + 备注」精确匹配；只有日期没有时间的历史记录按自然日兜底，避免误判。</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="under">
+          <div class="under-nav"></div>
+          <div class="under-block"></div>
+          <div class="under-row"></div><div class="under-row"></div><div class="under-row"></div>
+        </div>
+        <div class="sheet-scrim"></div>
+        <div class="sheet" style="height:520px">
+          <div class="grabber"></div>
+          <div class="sheet-head"><span class="link">关闭</span><span class="st">选择识别来源</span><span style="width:30px"></span></div>
+          <div class="sheet-body">
+            <div class="group-card">
+              <div class="field" style="padding:11px 12px;align-items:flex-start">
+                <div class="hstack" style="gap:12px;min-width:0">
+                  <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,var(--brand-soft),var(--track));display:grid;place-items:center;color:var(--brand)"><svg class="ico" style="width:22px;height:22px"><use href="#i-video"/></svg></div>
+                  <div>
+                    <div class="hstack" style="gap:6px"><span class="t14 b600">录屏识别</span><span class="tag" style="color:var(--brand);background:var(--brand-soft)">最新</span></div>
+                    <div class="t115 muted" style="margin-top:4px">3 笔 · 2026/12/7 12:30</div>
+                  </div>
+                </div>
+                <svg class="ico xs chev"><use href="#i-chev"/></svg>
+              </div>
+              <div class="field" style="padding:11px 12px;align-items:flex-start">
+                <div class="hstack" style="gap:12px;min-width:0">
+                  <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,#FDEBF5,#F7F8FB);display:grid;place-items:center;color:#EC4899"><svg class="ico" style="width:22px;height:22px"><use href="#i-photo"/></svg></div>
+                  <div>
+                    <div class="t14 b600">相册导入</div>
+                    <div class="t115 muted" style="margin-top:4px">1 笔 · 2026/12/6 21:08</div>
+                  </div>
+                </div>
+                <svg class="ico xs chev"><use href="#i-chev"/></svg>
+              </div>
+            </div>
+            <div class="note">有多个未处理来源时先选一份进入核对；左滑可删除来源。确认后的来源会标记为「已处理」，不再出现在待确认按钮里。</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>选择识别来源 <span class="tagline">多来源</span></b>从相册、录屏或快捷指令识别后可能积压多份结果；先选来源再核对，避免不同账单混在一张清单里。来源级别可单独删除，不影响正式账单。</figcaption>
+    </figure>
   </div>
 </section>
 
@@ -714,7 +808,7 @@ body.only .theme-toggle{display:none}
           <div class="searchbar" style="padding:6px 14px;font-size:12.5px;color:var(--text2);background:var(--surface);border:1px solid var(--border-strong)">全部时间 <svg class="ico xs"><use href="#i-chev-d"/></svg></div>
         </div>
         <div class="body">
-          <div class="donut" style="background:conic-gradient(#EC4899 0 39.4%,#10B981 39.4% 63.08%,#F59E0B 63.08% 78.51%,#FF7A45 78.51% 84.77%,#06B6D4 84.77% 89.05%,#8B5CF6 89.05% 93.06%,#CBD2DC 93.06% 100%)">
+          <div class="donut" style="background:conic-gradient(#EC4899 0 39.4%,#10B981 39.4% 63.08%,#F59E0B 63.08% 78.51%,#FF7A45 78.51% 84.77%,#06B6D4 84.77% 89.05%,#8B5CF6 89.05% 93.06%,#8A6A4F 93.06% 100%)">
             <div class="center"><span class="k">总支出</span><span class="v">26,789.95</span></div>
           </div>
           <div class="flexb" style="padding:18px 4px 6px">
@@ -750,7 +844,7 @@ body.only .theme-toggle{display:none}
         </div>
         <div class="tabbar"><div class="tab"><svg class="ico"><use href="#i-bill"/></svg><span>账单</span></div><div class="tab on"><svg class="ico"><use href="#i-chart"/></svg><span>分析</span></div><div class="tab add"><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div class="tab"><svg class="ico"><use href="#i-bank"/></svg><span>资产</span></div><div class="tab"><svg class="ico"><use href="#i-set"/></svg><span>设置</span></div><div class="homebar"></div></div>
       </div>
-      <figcaption><b>分析 · 概览 <span class="tagline">全部时间</span></b>与当前工程同步：默认展示「全部时间」，可切到任意月份；环形图按支出分类汇总，金额大时中心数字自动缩放，下方列表同时承担看比例和进入子分类。</figcaption>
+      <figcaption><b>分析 · 概览 <span class="tagline">全部时间</span></b>与当前工程同步：默认展示「全部时间」，可切到任意月份，月份胶囊点开为底部时间滚轮；环形图按支出分类汇总，金额大时中心数字自动缩放，下方列表同时承担看比例和进入子分类。</figcaption>
     </figure>
 
     <figure>
@@ -887,7 +981,7 @@ body.only .theme-toggle{display:none}
         </div>
         <div class="tabbar"><div class="tab"><svg class="ico"><use href="#i-bill"/></svg><span>账单</span></div><div class="tab on"><svg class="ico"><use href="#i-chart"/></svg><span>分析</span></div><div class="tab add"><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div class="tab"><svg class="ico"><use href="#i-bank"/></svg><span>资产</span></div><div class="tab"><svg class="ico"><use href="#i-set"/></svg><span>设置</span></div><div class="homebar"></div></div>
       </div>
-      <figcaption><b>分析 · 年度 <span class="tagline">当前工程版式</span></b>与当前工程同步：年份菜单位于结余卡片右侧，近 5 年收支拆成独立卡片，下面是「支出月历」和分类汇总；点月份回到对应月份概览。</figcaption>
+      <figcaption><b>分析 · 年度 <span class="tagline">当前工程版式</span></b>与当前工程同步：年份菜单位于结余卡片右侧，点开为底部年份滚轮；近 5 年收支拆成独立卡片，点击柱状图的年份只切换该年高亮和下方月历/分类汇总，不改变五年范围；只有右上角滚轮切换时才重置五年基准。点月份回到对应月份概览。</figcaption>
     </figure>
 
 
@@ -944,6 +1038,36 @@ body.only .theme-toggle{display:none}
       <figcaption><b>分析 · 时间线 <span class="tagline">年度事件</span></b>当前工程按「最后一笔 / 大额支出 / 最大一笔支出 / 大额支出 / 最大一笔收入」串起全年，卡片左侧用竖向时间轴连接，点击进入对应账单。</figcaption>
     </figure>
 
+
+    <figure>
+      <div class="phone">
+        <div class="under">
+          <div class="under-nav"></div>
+          <div class="under-block"></div>
+          <div class="under-row"></div><div class="under-row"></div><div class="under-row"></div><div class="under-row"></div>
+        </div>
+        <div class="sheet-scrim"></div>
+        <div class="sheet" style="height:330px">
+          <div class="grabber"></div>
+          <div class="sheet-head"><span class="link">关闭</span><span class="st">选择时间</span><span class="link strong">完成</span></div>
+          <div class="sheet-body">
+            <div style="position:relative;height:230px;overflow:hidden;text-align:center">
+              <div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:0;font-size:17px;color:var(--text3)">
+                <div style="opacity:.28;padding:7px 0">全部时间</div>
+                <div style="opacity:.5;padding:7px 0">2026年12月</div>
+                <div style="padding:9px 0;background:var(--subtle);border-top:1px solid var(--border);border-bottom:1px solid var(--border);color:var(--text);font-weight:600">2026年11月</div>
+                <div style="opacity:.5;padding:7px 0">2026年10月</div>
+                <div style="opacity:.28;padding:7px 0">2026年9月</div>
+              </div>
+              <div style="position:absolute;left:0;right:0;top:0;height:58px;background:linear-gradient(var(--sheet-bg),transparent);pointer-events:none"></div>
+              <div style="position:absolute;left:0;right:0;bottom:0;height:58px;background:linear-gradient(transparent,var(--sheet-bg));pointer-events:none"></div>
+            </div>
+            <div class="note">概览选月份，年度和工资选年份；点击后弹出底部滚轮，点「完成」立即刷新。</div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>时间选择 <span class="tagline">滚轮</span></b>概览的月份、年度的年份和工资页的年份统一改为底部滚轮：上滑选择、点「完成」应用；「全部时间 / 全部年份」也作为滚轮项保留。</figcaption>
+    </figure>
   </div>
 </section>
 
@@ -1022,9 +1146,10 @@ body.only .theme-toggle{display:none}
             <div class="stat"><span class="k">税后</span><span class="v inc">+29.11万</span></div>
           </div>
 
-          <div class="flexb" style="padding:16px 3px 8px">
+          <div class="hstack" style="padding:16px 3px 8px;gap:8px">
             <span class="t13 b600">薪酬记录</span>
-            <span class="chip" style="padding:5px 10px;font-size:12px">全部年份 <svg class="ico xs"><use href="#i-chev-d"/></svg></span>
+            <div class="seg" style="width:112px;padding:2px;font-size:10.5px"><span class="on">计入</span><span>不计入</span></div>
+            <span class="chip" style="padding:5px 10px;font-size:12px;margin-left:auto;background:var(--surface);border-color:var(--border-strong)">2026年 <svg class="ico xs"><use href="#i-chev-d"/></svg></span>
           </div>
 
           <div class="card" style="padding:13px 14px;margin-bottom:10px">
@@ -1078,7 +1203,7 @@ body.only .theme-toggle{display:none}
         </div>
         <div class="tabbar"><div class="tab"><svg class="ico"><use href="#i-bill"/></svg><span>账单</span></div><div class="tab"><svg class="ico"><use href="#i-chart"/></svg><span>分析</span></div><div class="tab add"><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div class="tab on"><svg class="ico"><use href="#i-bank"/></svg><span>资产</span></div><div class="tab"><svg class="ico"><use href="#i-set"/></svg><span>设置</span></div><div class="homebar"></div></div>
       </div>
-      <figcaption><b>资产 · 工资 <span class="tagline">年度汇总</span></b>顶部固定税前、税、税后三个合计；年份菜单在「薪酬记录」右侧，记录按发薪日倒序，每月一张卡，底部保留新增工资 / 年终奖两个入口。</figcaption>
+      <figcaption><b>资产 · 工资 <span class="tagline">当前年 + 计入开关</span></b>顶部固定税前、税、税后三个合计；年份菜单默认当前自然年，点开为底部年份滚轮，仍可切换其他年份或全部年份。右侧「计入 / 不计入」控制工资和年终奖是否进入账单月收入与分析，预算页的可用预算不随此开关变化。</figcaption>
     </figure>
 
     <figure>
@@ -1123,7 +1248,7 @@ body.only .theme-toggle{display:none}
           </div>
         </div>
       </div>
-      <figcaption><b>工资详情 <span class="tagline">自动算税</span></b>编辑已有记录时标题显示「工资详情」。税额区域固定展示算税月份、累计税率、税前和税额；不再提供手动税额切换，到手金额随当前归属月自动计算。</figcaption>
+      <figcaption><b>工资详情 <span class="tagline">自动算税 + 手动保留</span></b>编辑已有记录时标题显示「工资详情」。税额区域固定展示算税月份、累计税率、税前和税额；不提供手动税额切换。桌面版导入或历史数据中的手动税额，在日期、基本工资、加班费、一次性奖金和五险一金都未变化时原样保留；修改这些输入后才自动重算。</figcaption>
     </figure>
 
     <figure>
@@ -1357,7 +1482,7 @@ body.only .theme-toggle{display:none}
   <div class="group-head">
     <span class="group-num">05</span>
     <h2>设置</h2>
-    <p>数据、同步、分类与反馈</p>
+    <p>数据、识别、同步与分类</p>
   </div>
   <div class="screens">
 
@@ -1375,7 +1500,15 @@ body.only .theme-toggle{display:none}
               </div>
               <div class="field">
                 <span class="fl"><span class="sf-ico" style="background:#10B981"><svg class="ico"><use href="#i-cloud"/></svg></span>iCloud 同步</span>
-                <span class="vl muted t12">未设置 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+                <span class="vl muted t12">已同步 · 2 分钟前 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+              </div>
+              <div class="field">
+                <span class="fl"><span class="sf-ico" style="background:#8B5CF6"><svg class="ico"><use href="#i-scan"/></svg></span>导入和识别结果</span>
+                <span class="vl muted t12">图片 / 视频 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+              </div>
+              <div class="field">
+                <span class="fl"><span class="sf-ico" style="background:#F59E0B"><svg class="ico"><use href="#i-spark"/></svg></span>AI 账单分类</span>
+                <span class="vl muted t12">已开启 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
               </div>
             </div>
           </div>
@@ -1408,20 +1541,11 @@ body.only .theme-toggle{display:none}
             </div>
           </div>
 
-          <div class="settings-group">
-            <div class="group-label">开发者</div>
-            <div class="group-card">
-              <div class="field">
-                <span class="fl"><span class="sf-ico" style="background:#E2434F"><svg class="ico"><use href="#i-trash"/></svg></span><span class="exp b600">清空所有数据</span></span>
-              </div>
-            </div>
-          </div>
-
-          <div style="text-align:center;font-size:11px;color:var(--text3);margin-top:6px">记账清单 iOS 1.0.0 (1)</div>
+          <div style="text-align:center;font-size:11px;color:var(--text3);margin:14px 0 8px">记账清单 iOS 1.0.0 (1)</div>
         </div>
         <div class="tabbar"><div class="tab"><svg class="ico"><use href="#i-bill"/></svg><span>账单</span></div><div class="tab"><svg class="ico"><use href="#i-chart"/></svg><span>分析</span></div><div class="tab add"><span class="plus"><svg class="ico"><use href="#i-plus"/></svg></span></div><div class="tab"><svg class="ico"><use href="#i-bank"/></svg><span>资产</span></div><div class="tab on"><svg class="ico"><use href="#i-set"/></svg><span>设置</span></div><div class="homebar"></div></div>
       </div>
-      <figcaption><b>设置首页 <span class="tagline">分组列表</span></b>与当前工程同步：数据、个性化、其他三组常驻，外观独立成行，自定义分类显示实际类目/子类数量；DEBUG 构建额外出现「开发者 → 清空所有数据」。</figcaption>
+      <figcaption><b>设置首页 <span class="tagline">分组列表</span></b>与当前工程同步：数据组包含导入 / 导出、iCloud 同步、导入和识别结果、AI 账单分类；个性化组保留外观与自定义分类，自定义分类显示实际类目/子类数量；DEBUG 构建额外出现「开发者 → 清空所有数据」。</figcaption>
     </figure>
 
     <figure>
@@ -1440,25 +1564,21 @@ body.only .theme-toggle{display:none}
 
           <div class="group-label">状态</div>
           <div class="group-card">
-            <div class="field"><span class="lb">本机记录</span><span class="vl nums">1,286 条</span></div>
-            <div class="field"><span class="lb">云端记录</span><span class="vl nums">1,280 条 <span class="muted t115">(−6)</span></span></div>
-            <div class="field"><span class="lb">上次备份</span><span class="vl muted t13">今天 09:12 · 2.4 MB</span></div>
-            <div class="field"><span class="lb">自动同步</span><span class="toggle"></span></div>
+            <div class="field"><span class="lb">本机记录</span><span class="vl nums">1,286 笔</span></div>
+            <div class="field"><span class="lb">云端备份</span><span class="vl nums">5 份</span></div>
+            <div class="field"><span class="lb">上次备份</span><span class="vl muted t13">今天 09:12</span></div>
+            <div class="field"><span class="lb">自动备份</span><span class="toggle"></span></div>
+            <div class="field"><span class="lb">自动合并</span><span class="toggle"></span></div>
           </div>
-          <div class="note">开启后：启动与前台切换时检查；本机有改动自动备份，云端更新时自动拉取最新一份。关闭则完全手动。</div>
+          <div class="note">开启自动备份后：启动与前台切换时检查，本机有改动且距上次备份超过 5 分钟才写入快照；开启自动合并后，云端出现新快照时自动合并，冲突字段会暂停并提示处理。</div>
 
           <div class="btn primary mt16"><svg class="ico sm"><use href="#i-sync"/></svg>同步数据</div>
           <div class="btn ghost mt10">更改同步目录</div>
 
-          <div class="group-label">最近备份</div>
-          <div class="group-card">
-            <div class="field"><span class="fl"><span>iPhone 15 Pro</span></span><span class="vl muted t12">今天 09:12 · 2.4 MB</span></div>
-            <div class="field"><span class="fl"><span>MacBook Pro</span></span><span class="vl muted t12">11月18日 22:40 · 2.3 MB</span></div>
-            <div class="field"><span class="fl"><span>iPhone 15 Pro</span></span><span class="vl muted t12">11月17日 08:30 · 2.3 MB</span></div>
-          </div>
+          <div class="note">点「同步数据」进入版本选择：本机快照可上行备份，云端快照默认合并到本机，不再整库覆盖。合并前会自动备份本机，冲突不会直接丢弃。</div>
         </div>
       </div>
-      <figcaption><b>iCloud 同步 <span class="tagline">手动优先</span></b>对齐桌面版「完全手动、不自动覆盖」的设计：本机/云端记录数对比、上次备份与最近三份快照。点「同步数据」进入版本选择。</figcaption>
+      <figcaption><b>iCloud 同步 <span class="tagline">自动备份 / 自动合并</span></b>同步已升级为 v2：默认合并而不是覆盖，合并前自动备份本机；同一字段两端都改时保留本机，冲突可稍后统一处理。自动备份和自动合并可分别关闭。</figcaption>
     </figure>
 
     <figure>
@@ -1512,11 +1632,11 @@ body.only .theme-toggle{display:none}
                 <span class="btn sm" style="height:32px;padding:0 12px;color:var(--brand);border-color:var(--brand-border)">恢复到本机</span>
               </div>
             </div>
-            <div class="note">恢复前会自动把本机数据库备份到「设置 → 数据处理」，误操作可回退；括号内为相对本机的记录数差异。</div>
+            <div class="note">云端快照默认合并到本机，不会整库覆盖；合并前自动备份本机，有冲突时进入「选择合并来源」。括号内为相对本机的记录数差异。</div>
           </div>
         </div>
       </div>
-      <figcaption><b>版本选择 <span class="tagline">上行 / 下行</span></b>沿用桌面版「选择版本」流程：本机数据单独成卡（只能上行备份），云端快照逐条列出（只能下行恢复）。避免「同步」一词带来的双向覆盖歧义。</figcaption>
+      <figcaption><b>版本选择 <span class="tagline">默认合并</span></b>本机数据单独成卡，可上行备份；云端快照逐条列出，选择后默认合并到本机；没有冲突直接应用，有冲突进入「选择合并来源」逐项确认。</figcaption>
     </figure>
 
     <figure>
@@ -1660,6 +1780,198 @@ body.only .theme-toggle{display:none}
       <figcaption><b>数据导入 / 导出 <span class="tagline">全量 Excel</span></b>与当前工程同步：导出 8 个工作表并保存到「文件」，导入支持 CSV 和 xlsx；Excel 先展示各表条数，再选择合并或覆盖。</figcaption>
     </figure>
 
+
+    <figure>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11l2.2-2.6a3.4 3.4 0 0 0-4.4 0L8 11z"/><path d="M8 5.6c1.7 0 3.3.6 4.6 1.7l1.3-1.6A9.5 9.5 0 0 0 8 3.4c-2.2 0-4.3.8-5.9 2.3l1.3 1.6A7 7 0 0 1 8 5.6z" opacity=".9"/></svg><svg class="battery" viewBox="0 0 26 12"><rect x=".5" y="1" width="21" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="3" width="17" height="6" rx="1.6"/><path d="M23.5 4.6v2.8c1-.4 1.5-1 1.5-1.4s-.5-1-1.5-1.4z"/></svg></span></div>
+        <div class="nav"><span class="back"><svg class="ico sm"><use href="#i-back"/></svg>设置</span><span class="nav-title">导入和识别结果</span><span style="width:44px"></span></div>
+        <div class="body" style="padding-top:6px">
+          <div class="card" style="padding:14px">
+            <div class="hstack" style="gap:10px;align-items:flex-start">
+              <span class="sf-ico" style="width:42px;height:42px;border-radius:12px;background:var(--brand-soft);color:var(--brand);flex:0 0 auto"><svg class="ico"><use href="#i-scan"/></svg></span>
+              <div class="grow">
+                <div class="t14 b600">导入图片或录屏，查看识别结果</div>
+                <div class="t115 muted" style="margin-top:4px">识别结果可手动 AI 优化</div>
+              </div>
+            </div>
+            <div class="btn primary mt12" style="height:40px;font-size:13px"><svg class="ico sm"><use href="#i-photo"/></svg>选择图片或录屏</div>
+          </div>
+
+          <div class="card mt10" style="padding:12px 14px">
+            <div class="flexb">
+              <span class="t115" style="color:var(--text3)">公共配置</span>
+              <span class="chip" style="padding:4px 9px;font-size:11px;color:#fff;background:var(--brand);border-color:transparent">同步</span>
+            </div>
+            <div class="t12 muted" style="margin-top:7px">录屏 · 相册 · 快捷指令</div>
+            <div class="flexb" style="margin-top:9px">
+              <span class="t13">自动同步公共策略</span>
+              <span class="toggle" style="transform:scale(.82);transform-origin:right"></span>
+            </div>
+          </div>
+
+          <div class="group-label">最近识别</div>
+          <div class="group-card">
+            <div class="field" style="padding:10px 12px;align-items:center">
+              <div class="hstack" style="gap:11px;min-width:0">
+                <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,var(--brand-soft),var(--track));display:grid;place-items:center;color:var(--brand)"><svg class="ico" style="width:22px;height:22px"><use href="#i-video"/></svg></div>
+                <div>
+                  <div class="hstack" style="gap:6px"><span class="t14 b600">录屏识别</span><span class="tag" style="color:var(--inc);background:#E7F6F0">已处理</span></div>
+                  <div class="t115 muted" style="margin-top:4px">3 笔 · 2026/12/7 12:30</div>
+                </div>
+              </div>
+              <svg class="ico xs chev"><use href="#i-chev"/></svg>
+            </div>
+            <div class="field" style="padding:10px 12px;align-items:center">
+              <div class="hstack" style="gap:11px;min-width:0">
+                <div style="width:76px;height:54px;border-radius:10px;background:linear-gradient(135deg,#FDEBF5,#F7F8FB);display:grid;place-items:center;color:#EC4899"><svg class="ico" style="width:22px;height:22px"><use href="#i-photo"/></svg></div>
+                <div>
+                  <div class="t14 b600">相册导入</div>
+                  <div class="t115 muted" style="margin-top:4px">1 笔 · 2026/12/6 21:08</div>
+                </div>
+              </div>
+              <svg class="ico xs chev"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+          <div class="note">识别记录保留原图 / 视频和过滤项，可重新解析；删除记录不会影响已确认的正式账单。</div>
+        </div>
+      </div>
+      <figcaption><b>导入和识别结果 <span class="tagline">场景识别</span></b>图片、录屏和快捷指令识别统一进入这里；可选择样本、同步公共场景策略，并回看最近识别记录。识别结果先进入待确认，不直接写正式账单。</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11l2.2-2.6a3.4 3.4 0 0 0-4.4 0L8 11z"/><path d="M8 5.6c1.7 0 3.3.6 4.6 1.7l1.3-1.6A9.5 9.5 0 0 0 8 3.4c-2.2 0-4.3.8-5.9 2.3l1.3 1.6A7 7 0 0 1 8 5.6z" opacity=".9"/></svg><svg class="battery" viewBox="0 0 26 12"><rect x=".5" y="1" width="21" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="3" width="17" height="6" rx="1.6"/><path d="M23.5 4.6v2.8c1-.4 1.5-1 1.5-1.4s-.5-1-1.5-1.4z"/></svg></span></div>
+        <div class="nav"><span class="link muted">取消</span><span class="nav-title">识别详情</span><span style="width:44px;color:var(--exp)"><svg class="ico sm"><use href="#i-trash"/></svg></span></div>
+        <div class="body" style="padding-top:2px">
+          <div style="height:198px;border-radius:18px;background:linear-gradient(145deg,#1F2937,#0F1115 72%);position:relative;overflow:hidden;display:grid;place-items:center;color:#fff;border:1px solid var(--border)">
+            <div style="text-align:center;opacity:.9">
+              <svg class="ico" style="width:34px;height:34px"><use href="#i-video"/></svg>
+              <div class="t12" style="margin-top:8px;color:#D9DDE7">录屏画面 · 00:18</div>
+            </div>
+            <span style="position:absolute;left:12px;bottom:10px;font-size:10px;color:#AEB7C8">原图 / 视频预览</span>
+            <span style="position:absolute;right:12px;bottom:10px;font-size:10px;color:#fff;background:rgba(255,255,255,.16);padding:3px 8px;border-radius:999px">3 笔识别</span>
+          </div>
+
+          <div class="group-label">AI 分析 <span class="tag" style="color:var(--brand);background:var(--brand-soft)">可选</span></div>
+          <div class="group-card" style="padding:12px">
+            <div class="searchbar">输入需要改进的点，例如「只保留支出」</div>
+            <div class="flexb" style="margin-top:10px">
+              <span class="hstack" style="gap:6px;font-size:13px;color:var(--brand)"><svg class="ico xs"><use href="#i-spark"/></svg>AI 优化</span>
+              <span class="tag" style="color:var(--brand);background:var(--brand-soft)">DeepSeek</span>
+            </div>
+            <div class="t115 muted" style="margin-top:8px">已按本地 OCR 结果完成 AI 校正 · 1,842 tokens</div>
+          </div>
+
+          <div class="flexb" style="padding:15px 4px 8px">
+            <span class="t13 b600">识别结果 <span class="muted" style="font-weight:400">3 笔</span></span>
+            <span class="chip" style="padding:4px 9px;font-size:11px">逐笔核对 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+          </div>
+          <div class="group-card">
+            <div class="field" style="padding:10px 12px">
+              <div class="grow"><div class="t14 b600">三餐 · 午餐</div><div class="t115 muted" style="margin-top:2px">12:30 · 餐饮 / 午餐</div></div>
+              <span class="amt">128.00</span>
+            </div>
+            <div class="field" style="padding:10px 12px">
+              <div class="grow"><div class="t14 b600">打车</div><div class="t115 muted" style="margin-top:2px">08:15 · 交通 / 打车</div></div>
+              <span class="amt">56.00</span>
+            </div>
+            <div class="field" style="padding:10px 12px">
+              <div class="grow"><div class="t14 b600">日用品</div><div class="t115 muted" style="margin-top:2px">12:32 · 购物 / 日用品</div></div>
+              <span class="amt">180.00</span>
+            </div>
+            <div class="field" style="padding:10px 12px;color:var(--text3)">
+              <span class="hstack" style="gap:7px"><svg class="ico xs"><use href="#i-filter"/></svg>已过滤 2 项</span>
+              <svg class="ico xs chev"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+
+          <div class="btn primary mt12">保存账单</div>
+          <div class="note">AI 只给出建议，不会自动覆盖本地识别结果；确认后保存为识别记录，再进入「待确认账单」核对入账。</div>
+        </div>
+      </div>
+      <figcaption><b>识别详情 <span class="tagline">原图 + 逐笔核对</span></b>点开一条识别记录后显示原图/录屏预览、AI 分析与识别结果三块；可用一句话让 AI 重新校正，也可逐笔修改或查看过滤项，最后保存账单。</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11l2.2-2.6a3.4 3.4 0 0 0-4.4 0L8 11z"/><path d="M8 5.6c1.7 0 3.3.6 4.6 1.7l1.3-1.6A9.5 9.5 0 0 0 8 3.4c-2.2 0-4.3.8-5.9 2.3l1.3 1.6A7 7 0 0 1 8 5.6z" opacity=".9"/></svg><svg class="battery" viewBox="0 0 26 12"><rect x=".5" y="1" width="21" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="3" width="17" height="6" rx="1.6"/><path d="M23.5 4.6v2.8c1-.4 1.5-1 1.5-1.4s-.5-1-1.5-1.4z"/></svg></span></div>
+        <div class="nav"><span class="back"><svg class="ico sm"><use href="#i-back"/></svg>设置</span><span class="nav-title">AI 服务</span><span style="width:44px"></span></div>
+        <div class="body" style="padding-top:6px">
+          <div class="card" style="padding:14px">
+            <div class="flexb">
+              <div class="hstack" style="gap:11px">
+                <span class="sf-ico" style="width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--brand-light),var(--brand-deep));color:#fff"><svg class="ico"><use href="#i-spark"/></svg></span>
+                <div>
+                  <div class="t16 b600">DeepSeek</div>
+                  <div class="t115 muted" style="margin-top:3px">账单分类 / 识别纠错</div>
+                </div>
+              </div>
+              <span class="tag" style="color:var(--brand);background:var(--brand-soft)">已开启</span>
+            </div>
+            <div class="flexb" style="margin-top:12px">
+              <span class="t13">启用 AI 服务</span>
+              <span class="toggle"></span>
+            </div>
+            <div class="flexb" style="margin-top:10px">
+              <span class="t115 muted">余额</span>
+              <span class="t13 b600 pri nums">¥ 42.80</span>
+            </div>
+            <div class="flexb" style="margin-top:8px">
+              <span class="t115 muted">Model</span>
+              <span class="t13">deepseek-chat <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+            </div>
+          </div>
+
+          <div class="group-label">服务列表</div>
+          <div class="group-card">
+            <div class="field">
+              <span class="fl"><span class="t14 b600">DeepSeek</span><span class="tag" style="color:var(--brand);background:var(--brand-soft)">当前</span></span>
+              <span class="vl muted t12">已启用 <svg class="ico xs chev"><use href="#i-chev"/></svg></span>
+            </div>
+            <div class="field"><span class="fl"><span class="t14 pri">+ 添加 AI 服务</span></span><svg class="ico xs chev"><use href="#i-chev"/></svg></div>
+          </div>
+
+          <div class="note">启用后，账单文字、商户和金额会发送到当前 AI 服务做分类校正；API Key 只保存在本机 Keychain，不进入同步快照。默认关闭。</div>
+        </div>
+      </div>
+      <figcaption><b>AI 账单分类 <span class="tagline">可选能力</span></b>支持配置多个 OpenAI 兼容服务并选择当前服务；识别结果页可手动触发 AI 纠错。API Key 仅存本机，不参与 iCloud 快照同步。</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="sb"><span>9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3.5" width="3" height="8.5" rx="1"/><rect x="15" y="1" width="3" height="11" rx="1"/></svg><svg viewBox="0 0 16 12"><path d="M8 11l2.2-2.6a3.4 3.4 0 0 0-4.4 0L8 11z"/><path d="M8 5.6c1.7 0 3.3.6 4.6 1.7l1.3-1.6A9.5 9.5 0 0 0 8 3.4c-2.2 0-4.3.8-5.9 2.3l1.3 1.6A7 7 0 0 1 8 5.6z" opacity=".9"/></svg><svg class="battery" viewBox="0 0 26 12"><rect x=".5" y="1" width="21" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="2.5" y="3" width="17" height="6" rx="1.6"/><path d="M23.5 4.6v2.8c1-.4 1.5-1 1.5-1.4s-.5-1-1.5-1.4z"/></svg></span></div>
+        <div class="nav"><span class="link muted">取消</span><span class="nav-title">选择合并来源</span><span class="link strong">应用选择</span></div>
+        <div class="body" style="padding-top:6px">
+          <div class="t115 muted" style="line-height:1.6;padding:2px 2px 10px">确认后统一应用所有修改，下面只列出需要确认的冲突字段。</div>
+
+          <div class="hstack" style="gap:8px">
+            <span class="chip on" style="padding:5px 11px;background:var(--brand-soft);border-color:var(--brand-border);color:var(--brand-dark);font-weight:600">全部用本机</span>
+            <span class="chip" style="padding:5px 11px">全部用对方</span>
+          </div>
+
+          <div class="group-label">账单</div>
+          <div class="card" style="padding:12px">
+            <div class="flexb">
+              <div>
+                <div class="t14 b600">三餐 · 午餐</div>
+                <div class="t115 muted" style="margin-top:3px">2026.12.07 · ¥128.00</div>
+              </div>
+              <span class="tag" style="color:var(--exp);background:#FDECEC">1 处</span>
+            </div>
+            <div class="t115" style="margin-top:10px;color:var(--text3)">冲突字段 · 备注</div>
+            <div class="field" style="padding:9px 10px;margin-top:6px;border:1px solid var(--brand-border);border-radius:10px;background:var(--brand-soft)">
+              <span class="lb">本机</span><span class="vl">公司楼下</span>
+            </div>
+            <div class="field" style="padding:9px 10px;margin-top:6px;border:1px solid var(--border);border-radius:10px">
+              <span class="lb">对方</span><span class="vl muted">公司食堂</span>
+            </div>
+          </div>
+
+          <div class="note">点击任意一端的值作为最终结果，默认保留本机。应用后只修改选中字段，其余数据保持自动合并结果。</div>
+        </div>
+      </div>
+      <figcaption><b>同步冲突 <span class="tagline">只处理冲突字段</span></b>v2 合并先自动合并相同记录，只把同一字段两端都改过的项列出来。可全部用本机 / 全部用对方，也可逐项选择；应用前不会覆盖整库数据。</figcaption>
+    </figure>
   </div>
 </section>
 
@@ -1683,9 +1995,9 @@ body.only .theme-toggle{display:none}
     </div>
 
     <div class="decision">
-      <h3><span class="idx">03</span>同步：文件夹 JSON + Excel</h3>
+      <h3><span class="idx">03</span>同步：文件夹 JSON v2 + Excel</h3>
       <p>移动端把 JSON 快照写入 iCloud Drive / OneDrive / 本地目录；桌面端继续用 Excel 全量导入导出，也支持恢复桌面 `.db` 快照。</p>
-      <div class="rec"><b>实现要点：</b>JSON 包含账单、预算、工资、奖金、存款、分类和手动银行；Excel 先预览再选合并/覆盖。</div>
+      <div class="rec"><b>实现要点：</b>v2 快照按稳定 ID 合并，不再整库覆盖；同字段冲突逐项选择，合并前自动备份本机。新增字段必须可选，避免旧客户端整份解码失败。</div>
     </div>
 
     <div class="decision">
@@ -1723,10 +2035,28 @@ body.only .theme-toggle{display:none}
       <p>不做应用锁；只支持竖屏；最低 iOS 18；SwiftUI + SwiftData + Swift Charts。</p>
       <div class="rec"><b>已落地：</b>设置页无安全分组，原型全部 390×844 竖屏。</div>
     </div>
+
+    <div class="decision">
+      <h3><span class="idx">10</span>识别结果：先待确认，再入账</h3>
+      <p>图片 / 录屏 / 快捷指令识别出的账单先进入「待确认账单」，可改时间、金额、分类和备注；确认后才写入正式账单。</p>
+      <div class="rec"><b>去重口径：</b>优先按分钟 + 金额 + 分类 + 备注精确匹配；历史记录只有日期时按自然日兜底，避免把不同时间的同类消费误判为重复。</div>
+    </div>
+
+    <div class="decision">
+      <h3><span class="idx">11</span>场景识别 + AI 分类</h3>
+      <p>设置中保留「导入和识别结果」与「AI 账单分类」；点开识别记录进入「识别详情」，可看原图/录屏、AI 校正和逐笔结果，AI 仅作为可选能力，不改变本地识别原始结果。</p>
+      <div class="rec"><b>隐私边界：</b>API Key 只存本机 Keychain；启用后账单文字、商户和金额才会发送到用户配置的接口，默认关闭。</div>
+    </div>
+
+    <div class="decision">
+      <h3><span class="idx">12</span>工资计入总览开关</h3>
+      <p>工资页增加「计入 / 不计入」开关，只影响账单月收入与收入分析；预算页可用预算仍按原有工资收入口径计算。</p>
+      <div class="rec"><b>默认：</b>工资页默认当前自然年，仍可切换其他年份或全部年份。</div>
+    </div>
   </div>
 </section>
 
-<footer class="board-foot">静态原型 · 数据均为示意 · 交互说明见每屏下方注释 · 更新于 2026-11-26</footer>
+<footer class="board-foot">静态原型 · 数据均为示意 · 交互说明见每屏下方注释 · 更新于 2026-12-07</footer>
 
 
 <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换深浅色">

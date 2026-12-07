@@ -238,6 +238,64 @@ struct DatePickerSheet: View {
     }
 }
 
+struct WheelPickerSheet<Option: Hashable>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+    @State private var draft: Option
+
+    init(
+        title: String,
+        options: [Option],
+        selection: Binding<Option>,
+        label: @escaping (Option) -> String
+    ) {
+        self.title = title
+        self.options = options
+        _selection = selection
+        self.label = label
+        _draft = State(initialValue: selection.wrappedValue)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("", selection: $draft) {
+                    ForEach(options, id: \.self) { option in
+                        Text(label(option)).tag(option)
+                    }
+                }
+                .pickerStyle(.wheel)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 16)
+            }
+            .background(Theme.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.Common.close) { dismiss() }
+                        .foregroundStyle(Theme.brand)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.Common.done) {
+                        selection = draft
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.brand)
+                }
+            }
+        }
+        .tint(Theme.brand)
+        .presentationDetents([.height(300)])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 struct DatePickerOverlay: View {
     @Binding var isPresented: Bool
     let title: String

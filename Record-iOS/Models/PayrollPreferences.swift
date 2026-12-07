@@ -6,6 +6,7 @@ extension Notification.Name {
 
 struct PayrollPreferences: Codable, Equatable {
     var salaryTaxMonthMode: SalaryTaxMonthMode = .current
+    var includePayroll: Bool? = nil
 
     static let storageKey = "record.payroll.preferences.v1"
 

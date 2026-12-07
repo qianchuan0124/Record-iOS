@@ -165,12 +165,13 @@ final class SalaryRecord {
     var socialInsurance: Double = 0
     var tax: Double = 0
     var taxRate: Double = 3
+    var taxManual: Bool = false
     var syncID: UUID?
     var updatedAt: Date?
     var deletedAt: Date?
     var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(date: Date, baseSalary: Double, overtimePay: Double, oneTimeBonus: Double, socialInsurance: Double, tax: Double, taxRate: Double,
+    init(date: Date, baseSalary: Double, overtimePay: Double, oneTimeBonus: Double, socialInsurance: Double, tax: Double, taxRate: Double, taxManual: Bool = false,
          syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
          originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.date = date
@@ -180,6 +181,7 @@ final class SalaryRecord {
         self.socialInsurance = socialInsurance
         self.tax = tax
         self.taxRate = taxRate
+        self.taxManual = taxManual
         self.syncID = syncID ?? UUID()
         self.updatedAt = updatedAt ?? .now
         self.deletedAt = deletedAt

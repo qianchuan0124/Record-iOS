@@ -159,11 +159,60 @@ struct PendingBillsReviewView: View {
         guard !items.isEmpty else { return }
 
         let existing = (try? context.fetch(FetchDescriptor<RecordItem>())) ?? []
-        let existingKeys = Set(existing.map {
-            duplicateKey(date: $0.date, type: $0.type, amount: $0.amount)
+        let existingPreciseKeys = Set(existing.map {
+            duplicateKey(
+                date: $0.date,
+                type: $0.type,
+                amount: $0.amount,
+                category: $0.category,
+                subCategory: $0.subCategory,
+                remark: $0.remark
+            )
         })
-        let newItems = items.filter {
-            !existingKeys.contains(duplicateKey(date: $0.date, type: $0.type, amount: $0.amount))
+        let existingDateOnlyDays = Set(existing.filter { isDateOnly($0.date) }.map {
+            dayDuplicateKey(
+                date: $0.date,
+                type: $0.type,
+                amount: $0.amount,
+                category: $0.category,
+                subCategory: $0.subCategory,
+                remark: $0.remark
+            )
+        })
+        let existingDays = Set(existing.map {
+            dayDuplicateKey(
+                date: $0.date,
+                type: $0.type,
+                amount: $0.amount,
+                category: $0.category,
+                subCategory: $0.subCategory,
+                remark: $0.remark
+            )
+        })
+        let newItems = items.filter { item in
+            let category = item.category.isEmpty ? "其他" : item.category
+            let subCategory = item.subCategory.isEmpty ? "其他" : item.subCategory
+            let precise = duplicateKey(
+                date: item.date,
+                type: item.type,
+                amount: item.amount,
+                category: category,
+                subCategory: subCategory,
+                remark: item.remark
+            )
+            if existingPreciseKeys.contains(precise) { return false }
+            let day = dayDuplicateKey(
+                date: item.date,
+                type: item.type,
+                amount: item.amount,
+                category: category,
+                subCategory: subCategory,
+                remark: item.remark
+            )
+            if isDateOnly(item.date) {
+                return !existingDays.contains(day)
+            }
+            return !existingDateOnlyDays.contains(day)
         }
         let skipped = items.count - newItems.count
 
@@ -195,9 +244,71 @@ struct PendingBillsReviewView: View {
         }
     }
 
-    private func duplicateKey(date: Date, type: RecordType, amount: Double) -> String {
+    private func duplicateKey(
+        date: Date,
+        type: RecordType,
+        amount: Double,
+        category: String,
+        subCategory: String,
+        remark: String
+    ) -> String {
+        let minute = Int(date.timeIntervalSince1970 / 60)
+        return key(
+            time: String(minute),
+            type: type,
+            amount: amount,
+            category: category,
+            subCategory: subCategory,
+            remark: remark
+        )
+    }
+
+    private func dayDuplicateKey(
+        date: Date,
+        type: RecordType,
+        amount: Double,
+        category: String,
+        subCategory: String,
+        remark: String
+    ) -> String {
         let day = Calendar.current.startOfDay(for: date).timeIntervalSince1970
-        return "\(Int(day))|\(type.rawValue)|\(Int((amount * 100).rounded()))"
+        return key(
+            time: String(Int(day)),
+            type: type,
+            amount: amount,
+            category: category,
+            subCategory: subCategory,
+            remark: remark
+        )
+    }
+
+    private func key(
+        time: String,
+        type: RecordType,
+        amount: Double,
+        category: String,
+        subCategory: String,
+        remark: String
+    ) -> String {
+        [
+            time,
+            type.rawValue,
+            String(Int((amount * 100).rounded())),
+            normalized(category),
+            normalized(subCategory),
+            normalized(remark)
+        ].joined(separator: "|")
+    }
+
+    private func isDateOnly(_ date: Date) -> Bool {
+        let components = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+        return (components.hour ?? 0) == 0 &&
+            (components.minute ?? 0) == 0 &&
+            (components.second ?? 0) == 0
+    }
+
+    private func normalized(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }
 

@@ -499,6 +499,7 @@ enum SyncSnapshot {
         var socialInsurance: Double
         var tax: Double
         var taxRate: Double
+        var taxManual: Bool?
     }
 
     struct BonusDTO: Codable {
@@ -528,14 +529,15 @@ enum SyncSnapshot {
     }
 
     struct BudgetSettingsDTO: Codable {
-        var cycleEnabled: Bool
-        var startDay: Int
-        var endDay: Int
-        var incomeMode: String
+        var cycleEnabled: Bool?
+        var startDay: Int?
+        var endDay: Int?
+        var incomeMode: String?
     }
 
     struct PayrollSettingsDTO: Codable {
-        var salaryTaxMonthMode: String
+        var salaryTaxMonthMode: String?
+        var includePayroll: Bool?
     }
 
     @MainActor
@@ -579,7 +581,7 @@ enum SyncSnapshot {
                           originPlatform: $0.originPlatform,
                           date: $0.date, baseSalary: $0.baseSalary, overtimePay: $0.overtimePay,
                           oneTimeBonus: $0.oneTimeBonus, socialInsurance: $0.socialInsurance,
-                          tax: $0.tax, taxRate: $0.taxRate)
+                          tax: $0.tax, taxRate: $0.taxRate, taxManual: $0.taxManual)
             },
             bonuses: try context.fetch(FetchDescriptor<AnnualBonus>()).map {
                 BonusDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
@@ -602,7 +604,10 @@ enum SyncSnapshot {
             }(),
             payrollSettings: {
                 let value = PayrollPreferences.load()
-                return PayrollSettingsDTO(salaryTaxMonthMode: value.salaryTaxMonthMode.rawValue)
+                return PayrollSettingsDTO(
+                    salaryTaxMonthMode: value.salaryTaxMonthMode.rawValue,
+                    includePayroll: value.includePayroll
+                )
             }(),
             sceneProfiles: SceneProfileStore.shared.userSnapshot(),
             sceneSamples: SceneProfileSampleStore.shared.snapshot(),
@@ -634,6 +639,12 @@ enum SyncSnapshot {
                 if let syncID = record.syncID {
                     existingCreatedAt[syncID] = record.createdAt
                 }
+            }
+        }
+        var existingTaxManual: [UUID: Bool] = [:]
+        for salary in try context.fetch(FetchDescriptor<SalaryRecord>()) {
+            if let syncID = salary.syncID {
+                existingTaxManual[syncID] = salary.taxManual
             }
         }
 
@@ -733,6 +744,15 @@ enum SyncSnapshot {
             ))
         }
         for item in payload.salaries {
+            let syncID = item.syncID ?? SyncStableID.salary(
+                date: item.date,
+                baseSalary: item.baseSalary,
+                overtimePay: item.overtimePay,
+                oneTimeBonus: item.oneTimeBonus,
+                socialInsurance: item.socialInsurance,
+                tax: item.tax,
+                taxRate: item.taxRate
+            )
             context.insert(SalaryRecord(
                 date: item.date,
                 baseSalary: item.baseSalary,
@@ -741,15 +761,8 @@ enum SyncSnapshot {
                 socialInsurance: item.socialInsurance,
                 tax: item.tax,
                 taxRate: item.taxRate,
-                syncID: item.syncID ?? SyncStableID.salary(
-                    date: item.date,
-                    baseSalary: item.baseSalary,
-                    overtimePay: item.overtimePay,
-                    oneTimeBonus: item.oneTimeBonus,
-                    socialInsurance: item.socialInsurance,
-                    tax: item.tax,
-                    taxRate: item.taxRate
-                ),
+                taxManual: item.taxManual ?? existingTaxManual[syncID] ?? false,
+                syncID: syncID,
                 updatedAt: item.updatedAt,
                 deletedAt: item.deletedAt,
                 originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
@@ -784,17 +797,21 @@ enum SyncSnapshot {
         }
 
         if applyPreferences, let budgetSettings = payload.budgetSettings {
+            let current = BudgetPreferences.load()
             BudgetPreferences(
-                cycleEnabled: budgetSettings.cycleEnabled,
-                startDay: budgetSettings.startDay,
-                endDay: budgetSettings.endDay,
-                incomeMode: BudgetPreferences.IncomeMode(rawValue: budgetSettings.incomeMode) ?? .current
+                cycleEnabled: budgetSettings.cycleEnabled ?? current.cycleEnabled,
+                startDay: budgetSettings.startDay ?? current.startDay,
+                endDay: budgetSettings.endDay ?? current.endDay,
+                incomeMode: budgetSettings.incomeMode.flatMap { BudgetPreferences.IncomeMode(rawValue: $0) } ?? current.incomeMode
             ).save()
         }
 
         if applyPreferences, let payrollSettings = payload.payrollSettings {
+            let current = PayrollPreferences.load()
+            let mode = payrollSettings.salaryTaxMonthMode.flatMap { SalaryTaxMonthMode(rawValue: $0) } ?? current.salaryTaxMonthMode
             PayrollPreferences(
-                salaryTaxMonthMode: SalaryTaxMonthMode(rawValue: payrollSettings.salaryTaxMonthMode) ?? .current
+                salaryTaxMonthMode: mode,
+                includePayroll: payrollSettings.includePayroll ?? current.includePayroll
             ).save()
         }
 

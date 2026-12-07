@@ -6,11 +6,14 @@ struct LedgerView: View {
     @Environment(ToastCenter.self) private var toast
     @Query(sort: \RecordItem.date, order: .reverse) private var records: [RecordItem]
     @Query(sort: \CategoryItem.order) private var categories: [CategoryItem]
+    @Query(sort: \SalaryRecord.date, order: .reverse) private var salaries: [SalaryRecord]
+    @Query(sort: \AnnualBonus.date, order: .reverse) private var bonuses: [AnnualBonus]
     @State private var month = Date().startOfMonth
     @State private var showMonthPicker = false
     @State private var showSearch = false
     @State private var showFilter = false
     @State private var filter = LedgerFilter()
+    @State private var payrollPreferences = PayrollPreferences.load()
     @State private var editing: RecordItem?
     @State private var pendingDelete: RecordItem?
     @State private var didHandleLaunchArgs = false
@@ -24,7 +27,19 @@ struct LedgerView: View {
     }
 
     private var income: Double {
-        visibleRecords.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
+        let ledgerIncome = visibleRecords.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
+        guard includePayrollInOverview, !filter.isActive else { return ledgerIncome }
+        let salaryIncome = salaries
+            .filter { $0.deletedAt == nil && $0.date.isSameMonth(as: month) }
+            .reduce(0) { $0 + $1.netPay }
+        let bonusIncome = bonuses
+            .filter { $0.deletedAt == nil && $0.date.isSameMonth(as: month) }
+            .reduce(0) { $0 + $1.netPay }
+        return ledgerIncome + salaryIncome + bonusIncome
+    }
+
+    private var includePayrollInOverview: Bool {
+        payrollPreferences.includePayroll ?? true
     }
 
     private var expense: Double {
@@ -89,6 +104,13 @@ struct LedgerView: View {
         }
         .sheet(item: $editing) { record in
             RecordDetailView(record: record)
+        }
+        .onAppear {
+            payrollPreferences = PayrollPreferences.load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .payrollPreferencesDidChange)) { _ in
+            let loaded = PayrollPreferences.load()
+            if loaded != payrollPreferences { payrollPreferences = loaded }
         }
         .alert(
             L10n.Common.deleteConfirm,
