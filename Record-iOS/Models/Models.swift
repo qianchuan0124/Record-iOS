@@ -124,6 +124,7 @@ final class Bank {
 @Model
 final class DepositRecord {
     var bankName: String = ""
+    var bankSyncID: UUID?
     var amount: Double = 0
     var startDate: Date = Date()
     var years: Double = 1
@@ -135,10 +136,11 @@ final class DepositRecord {
     var deletedAt: Date?
     var originPlatform: String? = SyncPlatform.ios.rawValue
 
-    init(bankName: String, amount: Double, startDate: Date, years: Double, rate: Double, interest: Double, order: Int = 0,
+    init(bankName: String, bankSyncID: UUID? = nil, amount: Double, startDate: Date, years: Double, rate: Double, interest: Double, order: Int = 0,
          syncID: UUID? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
          originPlatform: String? = SyncPlatform.ios.rawValue) {
         self.bankName = bankName
+        self.bankSyncID = bankSyncID
         self.amount = amount
         self.startDate = startDate
         self.years = years

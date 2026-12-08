@@ -422,7 +422,7 @@ struct SyncConflictView: View {
             "子分类": "subCategory", "备注": "remark", "计入预算": "countInBudget",
             "名称": "name", "图标": "icon", "颜色": "colorHex", "排序": "order",
             "父分类": "parentName", "归档": "isArchived", "系统分类": "isSystem",
-            "银行": "bankName", "本金": "amount", "起存日": "startDate", "存期": "years",
+            "银行": "bankName", "银行ID": "bankSyncID", "本金": "amount", "起存日": "startDate", "存期": "years",
             "利率": "rate", "利息": "interest", "基本工资": "baseSalary",
             "加班费": "overtimePay", "一次性奖金": "oneTimeBonus",
             "五险一金": "socialInsurance", "个税": "tax", "税率": "taxRate",

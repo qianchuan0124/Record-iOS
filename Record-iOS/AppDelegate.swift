@@ -45,6 +45,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        AppEnvironment.prepareForUITesting()
         PendingImportLog.write("app didFinishLaunching")
         application.shortcutItems = [
             UIApplicationShortcutItem(

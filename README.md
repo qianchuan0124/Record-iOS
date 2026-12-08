@@ -10,7 +10,7 @@
 ## ✨ 它能做什么
 
 - **快速记账**：底部中央「＋」一屏完成类型、金额、分类、日期和备注；支出与收入用不同颜色区分，记完回到原列表。
-- **按天回看**：月度汇总固定在顶部，账单按日期分组；支持月份切换、关键词搜索和组合筛选。
+- **按天回看**：月度汇总固定在顶部，账单按日期分组；月份选择覆盖所有有记录的月份，不再限制最近 30 个月，支持关键词搜索和组合筛选。
 - **分析概览**：默认「全部时间」，也可切到任意单月；月份、年度和工资年份统一用底部滚轮选择；环形图展示分类占比，分类明细继续下钻到子分类和单笔账单。
 - **年度分析**：结余、近五年收支、支出月历、分类汇总；点击近五年柱状图中的年份只切换该年高亮及下方月历/分类汇总，不改变五年范围；只有右上角年份滚轮切换时才以所选年份为基准重排近五年。时间线串起全年关键事件。
 - **资产中心**：预算、工资、存款三段切换，默认进入预算；预算进度、超支、工资个税和存款利息集中展示。
@@ -136,7 +136,7 @@ xcodebuild \
 ```text
 <用户选择的目录>/记账清单/
 ├── record-backup-20261126_143000.json
-├── record-state-<deviceID>.json
+├── .record-state-<deviceID>.json
 ├── record-pending-bills.json
 ├── record-merchant-categories.json
 ├── record-scene-profiles.json
@@ -148,7 +148,10 @@ xcodebuild \
 ```
 
 - `record-backup-*.json`：移动端 JSON 版本快照，包含账单、预算、工资、年终奖、存款、分类、手动银行、预算/工资配置、用户场景策略和场景样本。
-- `record-state-<deviceID>.json`：每台设备固定状态文件，随备份更新，不参与版本裁剪；同步页显示为“最新状态”。
+- `.record-state-<deviceID>.json`：每台设备固定状态文件，隐藏保存在同步目录，随备份覆盖更新，只保留最新一份；不进入版本列表，自动合并使用。
+- 账单、工资、年终奖、预算、存款、银行严格以 `syncID` 作为身份；分类仍按「父分类 + 名称」唯一。
+- 启动、同步或恢复后检查同内容但不同 `syncID` 的数据组，弹窗支持逐组保留或合并；合并会保留最新整条并给其余记录写墓碑。
+- 桌面 `.db` 导入工资时优先沿用 `salary_record.syncUuid`；只有旧库没有该列时才回退到内容派生 ID。新工资记录使用持久 UUID，不因税率修正改变身份。
 - 快照包含来源平台信息；同步列表和冲突选择会显示 iOS/Mac 来源。
 - `record-pending-bills.json`：待确认账单同步文件，不是版本快照；当前新流程不再新增 pending 条目，仅兼容旧数据，可能为空。
 - `record-merchant-categories.json`：商户分类学习规则同步文件，不是版本快照。
@@ -163,7 +166,7 @@ xcodebuild \
 - 不使用 CloudKit / OneDrive SDK；依赖系统文件同步。v2 版本快照支持按稳定 ID 合并，账单按字段三方合并；固定名字同步文件按 `updatedAt` / tombstone 合并，但没有实时文件监听。
 - v2 合并前会自动把本机数据写成备份快照；选择旧版 JSON 快照或桌面 `.db` 覆盖恢复前，仍建议先手动备份。
 
-协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)；v2 已支持全实体字段级合并、逐字段冲突选择和桌面端快照互操作。
+协议细节见 [`docs/mobile-backup-sync-protocol.md`](docs/mobile-backup-sync-protocol.md)；v2 已支持全实体字段级合并、逐字段冲突选择和桌面端快照互操作。数据表结构与单元/UI 测试用例见 [`docs/data-tables-and-tests.html`](docs/data-tables-and-tests.html)。
 
 ### Excel 导入导出
 

@@ -1035,6 +1035,32 @@ enum L10n {
         static let restoreWarning = L10nCore.string("sync_restore_warning")
         /// 正在恢复…
         static let restoring = L10nCore.string("sync_restoring")
+        /// 应用
+        static let salaryApply = L10nCore.string("sync_salary_apply")
+        /// 点应用后才会执行；取消不会修改数据。
+        static let salaryApplyTip = L10nCore.string("sync_salary_apply_tip")
+        /// 发现 %d 组重复数据，请逐组选择保留或合并；保留不会修改数据。
+        static func salaryDuplicateMessage(_ p1: CVarArg) -> String {
+            L10nCore.string("sync_salary_duplicate_message", p1)
+        }
+        /// 发现重复数据
+        static let salaryDuplicateTitle = L10nCore.string("sync_salary_duplicate_title")
+        /// 保留全部
+        static let salaryKeepAll = L10nCore.string("sync_salary_keep_all")
+        /// 保留：两条都留下，系统会把它们当成两笔独立记录，不再提示合并。
+        static let salaryKeepDesc = L10nCore.string("sync_salary_keep_desc")
+        /// 合并
+        static let salaryMerge = L10nCore.string("sync_salary_merge")
+        /// 全部合并
+        static let salaryMergeAll = L10nCore.string("sync_salary_merge_all")
+        /// 合并：只留下最新一条，另一条会从本机和同步设备删除。
+        static let salaryMergeDesc = L10nCore.string("sync_salary_merge_desc")
+        /// 移除
+        static let salaryRemove = L10nCore.string("sync_salary_remove")
+        /// 重复数据已处理
+        static let salaryReviewDone = L10nCore.string("sync_salary_review_done")
+        /// 逐组选择，也可以先用上方按钮批量设置，最后点应用。
+        static let salaryReviewHint = L10nCore.string("sync_salary_review_hint")
         /// 状态
         static let status = L10nCore.string("sync_status")
         /// 同步数据

@@ -4,7 +4,7 @@
 > v2.1 已支持稳定 ID、平台来源、字段级合并、冲突选择、墓碑和自动合并；桌面端 v2.9 已写入同一套 `schemaVersion: 2` 交换格式。
 > 对应实现：`Record-iOS/Features/Settings/SyncFolderService.swift`、`SyncV2Merge.swift`、`SyncConflictView.swift`、`AutoSyncCoordinator.swift`、`DesktopSnapshot.swift`
 > 适用版本：iOS App JSON 快照 + 固定状态文件 + 桌面 `.db` 导入
-> 最后更新：2026-12-04
+> 最后更新：2026-12-08
 
 ## 1. 传输方式
 
@@ -23,7 +23,7 @@ iOS 端不经过业务后端，也不调用任何远端记账服务。
 
 ```
 record-backup-yyyyMMdd-HHmmss-<deviceID>.json
-record-state-<deviceID>.json
+.record-state-<deviceID>.json
 record-pending-bills.json
 record-merchant-categories.json
 record-scene-profiles.json
@@ -32,7 +32,7 @@ record-scene-records.json
 ```
 
 - `record-backup-*.json`：版本快照，参与列表展示和恢复，最多保留最近 5 份；新版本文件名带设备 ID，同设备同秒再追加 `-n`，避免跨设备覆盖。
-- `record-state-<deviceID>.json`：每台设备固定状态文件，随备份更新，不参与版本裁剪；同步页会作为“最新状态”列出，优先用于合并。
+- `.record-state-<deviceID>.json`：每台设备固定状态文件，隐藏保存在同步目录，随备份覆盖更新，只保留最新一份；不进入版本列表，自动合并优先读取。
 - `record-pending-bills.json`：待确认账单同步文件，固定文件名，不参与版本裁剪。
 - `record-merchant-categories.json`：自动学习商户分类映射同步文件，固定文件名，不参与版本裁剪。
 - `record-scene-profiles.json`：用户自建场景识别策略同步文件，固定文件名，不参与版本裁剪。
@@ -56,7 +56,7 @@ record-scene-records.json
 - 读取不是文件监听：只在 App 冷启动、从后台回到前台时调用 `syncWithCloud()`，读取远端文件并做合并。
 - 没有 `NSFilePresenter`、`NSMetadataQuery` 或定时轮询；其他设备刚写入的变更，当前 App 不会立刻看到。
 - iCloud Drive 的下载/上传由系统异步完成；本地 `Data(contentsOf:)` 读到的是当前可用的文件版本。
-- `record-state-<deviceID>.json` 随手动/自动/同步前备份写入，是 v2 合并的固定状态文件；每个设备只写自己的文件，不覆盖其他设备。
+- `.record-state-<deviceID>.json` 随手动/自动/同步前备份写入，是 v2 合并的固定状态文件；每个设备只写自己的文件并覆盖旧状态，不覆盖其他设备。
 - 设置“自动合并”后，App 回到前台只比较修改时间最新的一个其他设备状态文件并合并；有冲突时弹出逐字段选择。
 - 版本快照是另一套机制：手动备份、开启自动备份后前台按 300 秒间隔写入，或每次合并开始前的 pre-sync 备份；读取可进入备份列表选择合并或覆盖恢复。
 
@@ -134,7 +134,7 @@ v2 快照中的账单、分类、银行、存款、工资、年终奖、预算�
 | `deletedAt` | ISO8601/null | 保留的删除时间；删除主要使用顶层墓碑 |
 | `originPlatform` | string | 创建来源：`ios` / `desktop`，合并时保留 |
 
-v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录来源。
+v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录来源。新 iOS 快照的存款同时写 `bankSyncID`，桌面端优先按银行 ID 关联；旧快照缺少该字段时才使用 `bankName` 兼容。
 
 ## 4. 数据对象
 
@@ -194,7 +194,8 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `bankName` | string | 银行名称 |
+| `bankSyncID` | UUID | 银行稳定 ID；新快照写入，旧快照可缺省 |
+| `bankName` | string | 银行名称；旧快照或无法解析 `bankSyncID` 时兼容使用 |
 | `amount` | double | 本金 |
 | `startDate` | ISO8601 | 起存日 |
 | `years` | double | 存期（年） |
@@ -216,6 +217,12 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
 | `taxManual` | bool? | 是否为手动个税；缺失时保留本机值，新增记录缺省 `false` |
 
 净收入由 App 按 `max(0, baseSalary + overtimePay + oneTimeBonus - socialInsurance - tax)` 计算，快照不存净收入。`taxManual` 与桌面端 `salary_record.taxManual` 对齐，跨端保留手动个税状态。
+
+桌面 `.db` 导入时，账单、银行、存款、工资、年终奖、预算优先读取对应表的 `syncUuid`；旧版 `.db` 没有 `syncUuid` 时先按业务内容派生稳定身份，同一内容出现重复行时再用桌面行 `id` 派生后缀（`desktop|表名|行 id`），同一份库重复恢复不会重新生成身份。新数据使用持久 UUID，税率修正不会改变 `syncID`。
+
+账单、工资、年终奖、预算、存款、银行严格以 `syncID` 作为身份；分类继续按「父分类 + 名称」唯一。
+启动、同步或恢复后检查同内容但不同 `syncID` 的业务数据组，弹窗支持逐组保留或合并；合并会保留最新整条并给其余记录写墓碑，银行会同步存款引用。
+重复审核按各实体的业务内容分组，身份仍以 `syncID` 区分；工资的税额和税率只参与展示，不参与身份匹配。
 
 ### 4.6 BonusDTO
 
@@ -375,14 +382,14 @@ v1 快照没有这些字段；恢复时会生成稳定 ID，并按 `ios` 记录�
     ├── latest.json
     ├── record_20261122_101500_a1b2_manual.db
     ├── record_20261122_101500_a1b2_manual.categories.json
-    ├── record-state-<deviceID>.json       桌面端 v2 固定状态
+    ├── .record-state-<deviceID>.json       桌面端 v2 固定状态
     └── record-backup-yyyyMMdd-HHmmss-<deviceID>.json 桌面端 v2 版本快照
 ```
 
 互认规则：
 
 - 移动端写 `record-backup-yyyyMMdd-HHmmss-<deviceID>.json`，桌面端扫描端支持该前缀。
-- 桌面端 v2.9 同时写 `record-state-<deviceID>.json` 和 `record-backup-*`；移动端 `loadBackups` 会扫描两者，并优先用 `record-state-*` 作为合并源。
+- 桌面端 v2.9 同时写 `.record-state-<deviceID>.json` 和 `record-backup-*`；移动端 `loadBackups` 只列出版本快照，`.record-state-*` 由独立的 peer state 扫描用于自动合并。
 - 移动端 v2 快照和桌面端 v2.9 快照统一使用 `schemaVersion: 2`；`syncID` 使用大写 UUID 字符串，平台值为 `ios`/`desktop`。
 - 远端实体数组中 `deletedAt` 非空的项只按墓碑处理，不参与新增/更新；两端都按此规则过滤，避免删除项被重新插入。
 - 移动端识别桌面端 `record_yyyyMMdd_HHmmss_<deviceTag>_<mode>[_n].db`，以及旧命名 `record_yyyyMMdd_HHmmss_<deviceTag>.db`。
@@ -832,7 +839,7 @@ hardware: {
 ### 14.5 多端与隐私
 
 - 只有同步文件夹位于 iCloud Drive 且登录同一 Apple ID 时，才会由系统跨设备同步。
-- 桌面端读取 `record-state-*` 作为 v2 合并源，并扫描 `record-backup-*` 版本快照；固定名字同步文件按各自规则镜像或读取，不进入 v2 主数据。
+- 桌面端读取 `.record-state-*` 作为 v2 合并源，并扫描 `record-backup-*` 版本快照；固定名字同步文件按各自规则镜像或读取，不进入 v2 主数据。
 - 待确认账单、分类映射、场景策略、场景样本、识别记录和版本快照都是明文 JSON。
 - AI 服务的 Endpoint、Model 和 API Key 不进入同步目录；API Key 仅保存在本机 Keychain。
 - 未处理识别记录元数据会上传；已处理记录本身和原始录屏/截图媒体文件不上传。
@@ -951,7 +958,7 @@ hardware: {
 ```
 
 文件名：
-- `record-state-<deviceID>.json`：每台设备固定状态文件，随备份更新，自动合并优先读取。
+- `.record-state-<deviceID>.json`：每台设备的隐藏固定状态文件，随备份覆盖更新，自动合并优先读取。
 - `record-backup-yyyyMMdd-HHmmss-<deviceID>.json`：版本快照，保留最近 5 份，可合并或覆盖恢复。
 
 ### 16.4 三方合并
@@ -1045,14 +1052,14 @@ v1 快照没有 `syncID`，无法做字段级合并：
 每台设备写自己的状态文件：
 
 ```text
-record-state-<deviceID>.json
+.record-state-<deviceID>.json
 record-backup-yyyyMMdd-HHmmss-<deviceID>.json
 ```
 
 B 同步 A：
 
 0. 同步开始前先写一份本机备份和固定状态文件；备份失败则中止本次同步。
-1. 取修改时间最新的一个其他设备 `record-state-*` 状态文件自动合并；有冲突时暂停，下次继续。
+1. 取修改时间最新的一个其他设备 `.record-state-*` 状态文件自动合并；有冲突时暂停，下次继续。
 2. 读取 B 的 Local、A 的 Remote，以及按 A 的 `deviceID` 保存的 Base。
 3. 在独立内存 context 中执行三方合并，生成 snapshot plan；主数据、Base、墓碑和设置不落盘。
 4. 无冲突直接用 plan 应用到主 context 并更新 Base。
@@ -1101,7 +1108,7 @@ B 同步 A：
 - 旧数据迁移使用内容确定性 UUID，两台设备从同一份旧数据迁移时得到相同 ID，避免首轮同步重复。
 - 新快照写入 `schemaVersion: 2`、`deviceID`、`platform`、实体 `syncID`、`originPlatform` 和 `tombstones`；旧 v1 快照仍可覆盖恢复。
 - 同步列表显示来源平台；冲突弹窗显示本机/对方平台，实体创建时记录 `originPlatform`，后续编辑不会改变来源。
-- 每次备份同时写 `record-state-<deviceID>.json` 固定状态文件，版本快照仍保留最近 5 份。
+- 每次备份同时写隐藏的 `.record-state-<deviceID>.json` 固定状态文件（每设备覆盖为最新一份），版本快照仍保留最近 5 份。
 - 设置页可开启“自动合并”：App 回到前台后只比较最新一个其他设备状态文件并合并；有冲突时弹出逐字段选择。
 - Base 按远端 `deviceID` 分开保存，避免在多台设备之间来回同步时互相覆盖 Base。
 - 新增 v2 合并服务：账单、分类、银行、存款、工资、年终奖、预算按字段三方合并；首次无 Base 时冲突保留本机值。

@@ -3,6 +3,18 @@ import SwiftData
 
 @MainActor
 enum SyncIdentityMigrator {
+    private static let startupVersionKey = "record.sync.identityMigrationVersion"
+    private static let startupVersion = 3
+
+    @discardableResult
+    static func migrateIfNeeded(context: ModelContext) -> Int {
+        let savedVersion = UserDefaults.standard.integer(forKey: startupVersionKey)
+        guard savedVersion < startupVersion else { return 0 }
+        let changed = migrate(context: context)
+        UserDefaults.standard.set(startupVersion, forKey: startupVersionKey)
+        return changed
+    }
+
     @discardableResult
     static func migrate(context: ModelContext) -> Int {
         var changed = 0
@@ -42,20 +54,32 @@ enum SyncIdentityMigrator {
             }
         }
 
+        let bankSyncIDsByName = Dictionary(
+            ((try? context.fetch(FetchDescriptor<Bank>())) ?? []).compactMap { bank in
+                bank.syncID.map { (bank.name, $0) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
         if let deposits = try? context.fetch(FetchDescriptor<DepositRecord>()) {
-            for item in deposits where item.syncID == nil {
-                item.syncID = SyncStableID.deposit(
-                    bankName: item.bankName,
-                    amount: item.amount,
-                    startDate: item.startDate,
-                    years: item.years,
-                    rate: item.rate,
-                    interest: item.interest,
-                    order: item.order
-                )
-                item.updatedAt = item.updatedAt ?? .now
-                item.originPlatform = item.originPlatform ?? SyncPlatform.ios.rawValue
-                changed += 1
+            for item in deposits {
+                if item.bankSyncID == nil, let bankSyncID = bankSyncIDsByName[item.bankName] {
+                    item.bankSyncID = bankSyncID
+                    changed += 1
+                }
+                if item.syncID == nil {
+                    item.syncID = SyncStableID.deposit(
+                        bankName: item.bankName,
+                        amount: item.amount,
+                        startDate: item.startDate,
+                        years: item.years,
+                        rate: item.rate,
+                        interest: item.interest,
+                        order: item.order
+                    )
+                    item.updatedAt = item.updatedAt ?? .now
+                    item.originPlatform = item.originPlatform ?? SyncPlatform.ios.rawValue
+                    changed += 1
+                }
             }
         }
 

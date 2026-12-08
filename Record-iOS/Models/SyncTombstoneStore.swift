@@ -11,7 +11,17 @@ enum SyncTombstoneStore {
     private static let retention: TimeInterval = 5 * 365 * 24 * 60 * 60
     nonisolated(unsafe) private static var stagedItems: [StoredSyncTombstone]?
 
+    #if DEBUG
+    nonisolated(unsafe) static var testBaseDirectory: URL?
+    #endif
+
     private static var url: URL {
+        #if DEBUG
+        if let testBaseDirectory {
+            try? FileManager.default.createDirectory(at: testBaseDirectory, withIntermediateDirectories: true)
+            return testBaseDirectory.appendingPathComponent(fileName)
+        }
+        #endif
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)

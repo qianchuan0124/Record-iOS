@@ -20,6 +20,9 @@ enum DemoSeed {
 
     @MainActor
     static func seedIfNeeded(_ context: ModelContext) {
+        if AppEnvironment.isUITesting {
+            UserDefaults.standard.removeObject(forKey: seededKey)
+        }
         if UserDefaults.standard.bool(forKey: seededKey) { return }
 
         let existing = (try? context.fetch(FetchDescriptor<RecordItem>())) ?? []

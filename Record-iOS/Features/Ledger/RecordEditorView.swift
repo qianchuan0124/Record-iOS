@@ -93,6 +93,7 @@ struct RecordEditorView: View {
                     Button(L10n.Common.save) { save() }
                         .fontWeight(.semibold)
                         .disabled(!canSave)
+                        .accessibilityIdentifier("editor.save")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -145,6 +146,7 @@ struct RecordEditorView: View {
                 .foregroundStyle(Theme.text)
                 .focused($amountFocused)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("editor.amount")
         }
         .padding(.top, 4)
         .contentShape(Rectangle())

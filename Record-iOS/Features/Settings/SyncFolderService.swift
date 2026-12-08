@@ -62,7 +62,8 @@ enum SyncFolderService {
     static let lastBackupTextKey = "record.sync.lastBackupText"
 
     private static let prefix = "record-backup-"
-    private static let statePrefix = "record-state-"
+    private static let statePrefix = ".record-state-"
+    private static let legacyStatePrefix = "record-state-"
 
     private static var bookmarkFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -136,7 +137,7 @@ enum SyncFolderService {
             return "\(L10n.Sync.desktopBadge) · \(desktopDateText(url))"
         }
         let name = url.deletingPathExtension().lastPathComponent
-        if name.hasPrefix(statePrefix) {
+        if name.hasPrefix(statePrefix) || name.hasPrefix(legacyStatePrefix) {
             return L10n.Sync.latestState
         }
         return name.replacingOccurrences(of: "record-backup-", with: "")
@@ -166,6 +167,7 @@ enum SyncFolderService {
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
 
         let data = try SyncSnapshot.makeData(context: context)
+        migrateLegacyStates(in: folder)
         let stateURL = folder.appendingPathComponent("\(statePrefix)\(SyncDeviceIdentity.current).json")
         try data.write(to: stateURL, options: .atomic)
 
@@ -197,16 +199,77 @@ enum SyncFolderService {
     }
 
     static func peerStates() -> [URL] {
+        guard let folder = resolveFolder() else { return [] }
+        let accessing = folder.startAccessingSecurityScopedResource()
+        defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
+        migrateLegacyStates(in: folder)
         let own = SyncDeviceIdentity.current
-        return listBackups().filter { url in
-            let name = url.lastPathComponent
-            return name.hasPrefix(statePrefix) && !name.contains(own)
-        }
+        return stateURLs(in: folder).filter { !$0.lastPathComponent.contains(own) }
     }
 
     static func latestPeerState() -> URL? {
         peerStates().first
     }
+
+    private static func stateURLs(in folder: URL) -> [URL] {
+        var files: [URL] = []
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .withoutChanges, error: &coordinationError) { coordinated in
+            files = (try? FileManager.default.contentsOfDirectory(
+                at: coordinated,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: []
+            )) ?? []
+        }
+        guard coordinationError == nil else { return [] }
+        return files
+            .filter { url in
+                let name = url.lastPathComponent
+                return (name.hasPrefix(statePrefix) || name.hasPrefix(legacyStatePrefix)) &&
+                    url.pathExtension.lowercased() == "json"
+            }
+            .sorted { lhs, rhs in
+                let l = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let r = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return l > r
+            }
+    }
+
+    private static func migrateLegacyStates(in folder: URL) {
+        var coordinationError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: folder, options: .forMerging, error: &coordinationError) { coordinated in
+            let files = (try? FileManager.default.contentsOfDirectory(
+                at: coordinated,
+                includingPropertiesForKeys: nil,
+                options: []
+            )) ?? []
+            for url in files where url.lastPathComponent.hasPrefix(legacyStatePrefix) {
+                let hidden = coordinated.appendingPathComponent(".\(url.lastPathComponent)")
+                if FileManager.default.fileExists(atPath: hidden.path) {
+                    let legacyDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    let hiddenDate = (try? hidden.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                    if legacyDate > hiddenDate {
+                        try? FileManager.default.removeItem(at: hidden)
+                        try? FileManager.default.moveItem(at: url, to: hidden)
+                    } else {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                } else {
+                    try? FileManager.default.moveItem(at: url, to: hidden)
+                }
+            }
+        }
+    }
+
+    #if DEBUG
+    static func migrateLegacyStatesForTesting(in folder: URL) {
+        migrateLegacyStates(in: folder)
+    }
+
+    static func stateURLsForTesting(in folder: URL) -> [URL] {
+        stateURLs(in: folder)
+    }
+    #endif
 
     static func backupInfo(for url: URL) -> SyncBackupInfo {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -278,6 +341,8 @@ enum SyncFolderService {
         let accessing = folder.startAccessingSecurityScopedResource()
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
 
+        migrateLegacyStates(in: folder)
+
         var coordinationError: NSError?
         var listed: [URL] = []
         NSFileCoordinator().coordinate(readingItemAt: folder, options: .withoutChanges, error: &coordinationError) { coordinated in
@@ -315,7 +380,7 @@ enum SyncFolderService {
         return listed
             .filter { url in
                 let name = url.lastPathComponent
-                let isIOSSnapshot = (name.hasPrefix(prefix) || name.hasPrefix(statePrefix)) && url.pathExtension.lowercased() == "json"
+                let isIOSSnapshot = name.hasPrefix(prefix) && url.pathExtension.lowercased() == "json"
                 let isDesktopSnapshot = name.hasPrefix("record_") && url.pathExtension.lowercased() == "db"
                 return isIOSSnapshot || isDesktopSnapshot
             }
@@ -338,13 +403,19 @@ enum SyncFolderService {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
-        return try SyncV2Merge.merge(data: data, context: context)
+        let report = try SyncV2Merge.merge(data: data, context: context)
+        if report.conflicts.isEmpty {
+            SalaryDuplicateReviewCenter.shared.scan(context: context)
+        }
+        return report
     }
 
     @MainActor
     static func restore(from url: URL, context: ModelContext) throws {
         if url.pathExtension.lowercased() == "db" {
             try DesktopSnapshot.restore(dbURL: url, context: context)
+            SalaryDuplicateReviewCenter.shared.resetReviewedIDs()
+            SalaryDuplicateReviewCenter.shared.scan(context: context)
             return
         }
 
@@ -353,6 +424,8 @@ enum SyncFolderService {
 
         let data = try Data(contentsOf: url)
         try SyncSnapshot.restore(data: data, context: context)
+        SalaryDuplicateReviewCenter.shared.resetReviewedIDs()
+        SalaryDuplicateReviewCenter.shared.scan(context: context)
     }
 
     static func backupBeforeSync(context: ModelContext) throws {
@@ -366,6 +439,7 @@ enum SyncFolderService {
     }
 
     static func autoBackupIfNeeded(context: ModelContext) {
+        guard !AppEnvironment.isUITesting else { return }
         guard UserDefaults.standard.bool(forKey: autoBackupKey) else { return }
         guard resolveFolder() != nil else { return }
         let last = UserDefaults.standard.double(forKey: lastBackupAtKey)
@@ -475,6 +549,7 @@ enum SyncSnapshot {
 
     struct DepositDTO: Codable {
         var syncID: UUID?
+        var bankSyncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
         var originPlatform: String?
@@ -542,6 +617,11 @@ enum SyncSnapshot {
 
     @MainActor
     static func makeData(context: ModelContext) throws -> Data {
+        let banks = try context.fetch(FetchDescriptor<Bank>())
+        let bankSyncIDByName = Dictionary(
+            banks.compactMap { bank in bank.syncID.map { (bank.name, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         let payload = Payload(
             schemaVersion: 2,
             deviceID: SyncDeviceIdentity.current,
@@ -563,7 +643,7 @@ enum SyncSnapshot {
                             order: $0.order, parentName: $0.parentName,
                             isArchived: $0.isArchived, isSystem: $0.isSystem)
             },
-            customBanks: try context.fetch(FetchDescriptor<Bank>())
+            customBanks: banks
                 .filter { !$0.isSystem }
                 .map {
                     BankDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
@@ -571,7 +651,8 @@ enum SyncSnapshot {
                             name: $0.name, icon: $0.icon, colorHex: $0.colorHex, order: $0.order)
                 },
             deposits: try context.fetch(FetchDescriptor<DepositRecord>()).map {
-                DepositDTO(syncID: $0.syncID, updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
+                DepositDTO(syncID: $0.syncID, bankSyncID: $0.bankSyncID ?? bankSyncIDByName[$0.bankName],
+                           updatedAt: $0.updatedAt, deletedAt: $0.deletedAt,
                            originPlatform: $0.originPlatform,
                            bankName: $0.bankName, amount: $0.amount, startDate: $0.startDate,
                            years: $0.years, rate: $0.rate, interest: $0.interest, order: $0.order)
@@ -720,9 +801,26 @@ enum SyncSnapshot {
                 originPlatform: item.originPlatform ?? SyncPlatform.ios.rawValue
             ))
         }
+        var bankNameBySyncID: [UUID: String] = [:]
+        var bankSyncIDByName: [String: UUID] = [:]
+        for bank in (try? context.fetch(FetchDescriptor<Bank>())) ?? [] {
+            if let syncID = bank.syncID {
+                bankNameBySyncID[syncID] = bank.name
+                bankSyncIDByName[bank.name] = bankSyncIDByName[bank.name] ?? syncID
+            }
+        }
+        for item in payload.customBanks ?? [] {
+            if let syncID = item.syncID {
+                bankNameBySyncID[syncID] = item.name
+                bankSyncIDByName[item.name] = bankSyncIDByName[item.name] ?? syncID
+            }
+        }
         for item in payload.deposits {
+            let bankName = item.bankSyncID.flatMap { bankNameBySyncID[$0] } ?? item.bankName
+            let bankSyncID = item.bankSyncID ?? bankSyncIDByName[bankName]
             context.insert(DepositRecord(
-                bankName: item.bankName,
+                bankName: bankName,
+                bankSyncID: bankSyncID,
                 amount: item.amount,
                 startDate: item.startDate,
                 years: item.years,
@@ -730,7 +828,7 @@ enum SyncSnapshot {
                 interest: item.interest,
                 order: item.order,
                 syncID: item.syncID ?? SyncStableID.deposit(
-                    bankName: item.bankName,
+                    bankName: bankName,
                     amount: item.amount,
                     startDate: item.startDate,
                     years: item.years,

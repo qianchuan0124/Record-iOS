@@ -86,6 +86,10 @@ final class AutoSyncCoordinator {
             }
             pendingStateKey = nil
             pendingConflict = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                SalaryDuplicateReviewCenter.shared.scan(context: context)
+            }
             AppEnvironment.toast.show(L10n.Sync.conflictResolved)
         } catch {
             SyncV2Merge.discardPlan(report)

@@ -53,6 +53,7 @@ struct ContentView: View {
     @State private var showMediaPicker = false
     @State private var selectedMediaItems: [PhotosPickerItem] = []
     @State private var autoSync = AutoSyncCoordinator.shared
+    @State private var salaryReview = SalaryDuplicateReviewCenter.shared
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
     @State private var showRecalcAlert = false
     @State private var pendingScenePresentation: PendingScenePresentation?
@@ -63,16 +64,26 @@ struct ContentView: View {
     @AppStorage("record.lastPendingNoticeTime") private var lastPendingNoticeTime = 0.0
 
     var body: some View {
-        ZStack {
-            Group {
-                switch tab {
-                case .ledger: LedgerView()
-                case .analysis: AnalysisView()
-                case .assets: AssetsView()
-                case .settings: SettingsView()
+        @Bindable var bindableReview = salaryReview
+        return ZStack {
+            LedgerView()
+                .opacity(tab == .ledger ? 1 : 0)
+                .allowsHitTesting(tab == .ledger)
+                .accessibilityHidden(tab != .ledger)
+                .zIndex(tab == .ledger ? 1 : 0)
+
+            if tab != .ledger {
+                Group {
+                    switch tab {
+                    case .analysis: AnalysisView()
+                    case .assets: AssetsView()
+                    case .settings: SettingsView()
+                    case .ledger: EmptyView()
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .zIndex(2)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             CustomTabBar(
@@ -147,6 +158,18 @@ struct ContentView: View {
                 autoSync.resolve(choices, report: report, context: context)
             }
         }
+        .sheet(item: $bindableReview.pending) { review in
+            SalaryDuplicateReviewView(
+                review: review,
+                onCancel: {
+                    salaryReview.pending = nil
+                },
+                onApply: { choices in
+                    try salaryReview.apply(review, choices: choices, context: context)
+                    toast.show(L10n.Sync.salaryReviewDone)
+                }
+            )
+        }
         .onChange(of: selectedMediaItems) { _, items in
             guard let item = items.first else { return }
             selectedMediaItems = []
@@ -179,6 +202,7 @@ struct ContentView: View {
                 SalaryTaxTable.markPreserved()
                 recalcAdjustments = []
                 toast.show(L10n.Toast.taxPreserved)
+                scanDuplicateReviewAfterAlert()
             }
             Button(L10n.Assets.recalcAction) {
                 let count = recalcAdjustments.count
@@ -187,6 +211,7 @@ struct ContentView: View {
                 SalaryTaxTable.markPreserved()
                 recalcAdjustments = []
                 toast.show(L10n.Toast.taxRecalculated(count))
+                scanDuplicateReviewAfterAlert()
             }
         } message: {
             Text(L10n.Assets.recalcMessage(recalcAdjustments.count))
@@ -217,21 +242,28 @@ struct ContentView: View {
         }
         .task {
             checkPendingAfterForeground()
-            pendingBills.syncWithCloud()
-            await Task.yield()
-            CategoryLearningStore.shared.syncWithCloud()
-            await Task.yield()
-            SceneProfileStore.shared.syncWithCloud()
-            SceneProfileSampleStore.shared.syncWithCloud()
-            Task { await ScenePublicProfileService.sync() }
-            prunePendingDuplicates()
             PendingImportLog.write("content task import=\(appRouter.importRequest != nil)")
             presentImportRequest()
             presentSceneReviewRequest()
+
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !AppEnvironment.isUITesting else { return }
+                pendingBills.syncWithCloud()
+                await Task.yield()
+                CategoryLearningStore.shared.syncWithCloud()
+                await Task.yield()
+                SceneProfileStore.shared.syncWithCloud()
+                SceneProfileSampleStore.shared.syncWithCloud()
+                prunePendingDuplicates()
+                await ScenePublicProfileService.sync()
+            }
+
             let initialCategories = (try? context.fetch(FetchDescriptor<CategoryItem>())) ?? []
             let initialBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? []
             CategorySeed.seedIfNeeded(context, existing: initialCategories)
-            let categoryRepair = CategoryRepair.run(context: context)
+            await Task.yield()
+            let categoryRepair = CategoryRepair.runIfNeeded(context: context)
             var didRepairText = !categoryRepair.isEmpty
             let textRepairKey = "legacyTextRepair.v1"
             if !UserDefaults.standard.bool(forKey: textRepairKey) {
@@ -241,18 +273,23 @@ struct ContentView: View {
             if didRepairText {
                 try? context.save()
             }
-            _ = SyncIdentityMigrator.migrate(context: context)
+            _ = SyncIdentityMigrator.migrateIfNeeded(context: context)
+            await Task.yield()
             BankSeed.seedIfNeeded(context, existing: initialBanks)
             var currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? initialBanks
             BankSeed.repairDefaultBanksIfNeeded(context, existing: currentBanks)
             currentBanks = (try? context.fetch(FetchDescriptor<Bank>())) ?? currentBanks
             BankSeed.seedFullCatalogIfNeeded(context, existing: currentBanks)
+            await Task.yield()
             #if DEBUG
             if CommandLine.arguments.contains("-openMediaPicker") {
                 showMediaPicker = true
             }
             if CommandLine.arguments.contains("-seedDemo") {
                 DemoSeed.seedIfNeeded(context)
+            }
+            if CommandLine.arguments.contains("-seedDuplicateReview") {
+                DuplicateReviewSeed.seedIfNeeded(context)
             }
             if CommandLine.arguments.contains("-openEditor") {
                 showEditor = true
@@ -325,6 +362,14 @@ struct ContentView: View {
                 }
             }
 
+            if !showRecalcAlert {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !showRecalcAlert else { return }
+                    SalaryDuplicateReviewCenter.shared.scan(context: context)
+                }
+            }
+
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
                 await autoSync.syncIfNeeded(context: context)
@@ -332,11 +377,19 @@ struct ContentView: View {
         }
     }
 
+    private func scanDuplicateReviewAfterAlert() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !showRecalcAlert else { return }
+            SalaryDuplicateReviewCenter.shared.scan(context: context)
+        }
+    }
+
     private func checkPendingAfterForeground() {
         sceneRecordsSyncTask?.cancel()
         sceneRecordsSyncTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !AppEnvironment.isUITesting else { return }
             sceneRecords.syncWithCloud()
             notifyNewPendingIfNeeded()
         }
@@ -507,6 +560,7 @@ private struct CustomTabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("tab.\(item.rawValue)")
     }
 
     private var addButton: some View {
@@ -524,6 +578,7 @@ private struct CustomTabBar: View {
         .offset(y: -17)
         .zIndex(1)
         .accessibilityLabel(L10n.Tab.addRecord)
+        .accessibilityIdentifier("tab.addRecord")
     }
 }
 

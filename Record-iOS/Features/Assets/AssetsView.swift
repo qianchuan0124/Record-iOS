@@ -81,7 +81,9 @@ struct AssetsView: View {
 
     private var totalDeposit: Double { deposits.reduce(0) { $0 + $1.amount } }
     private var totalInterest: Double { deposits.reduce(0) { $0 + $1.interest } }
-    private var bankCount: Int { Set(deposits.map(\.bankName)).count }
+    private var bankCount: Int {
+        Set(deposits.map { $0.bankSyncID?.uuidString ?? "name:\($0.bankName)" }).count
+    }
 
     private var sortedDeposits: [DepositRecord] {
         deposits.sorted { $0.order < $1.order }
@@ -500,12 +502,13 @@ struct AssetsView: View {
     }
 
     private func depositCard(_ item: DepositRecord) -> some View {
-        VStack(spacing: 9) {
+        let bank = bank(for: item)
+        return VStack(spacing: 9) {
             HStack(spacing: 10) {
-                BankLogo(name: item.bankName, icon: bank(for: item).icon, colorHex: bank(for: item).colorHex, size: 34)
+                BankLogo(name: bank.name, icon: bank.icon, colorHex: bank.colorHex, size: 34)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.Assets.depositSubtitle(BankName.display(item.bankName), yearsText(item.years)))
+                    Text(L10n.Assets.depositSubtitle(BankName.display(bank.name), yearsText(item.years)))
                         .font(.system(size: 17, weight: .semibold))
                         .lineLimit(1)
                     Text(L10n.Assets.depositPeriod(DateText.shortFormatter.string(from: item.startDate), DateText.shortFormatter.string(from: item.maturityDate)))
@@ -1042,8 +1045,11 @@ struct AssetsView: View {
     #endif
 
     private func bank(for deposit: DepositRecord) -> Bank {
-        banks.first { $0.name == deposit.bankName } ??
-        Bank(name: deposit.bankName.isEmpty ? L10n.Assets.bankFallback : deposit.bankName, icon: "银", colorHex: "1B7F79")
+        if let id = deposit.bankSyncID, let bank = banks.first(where: { $0.syncID == id }) {
+            return bank
+        }
+        return banks.first { $0.name == deposit.bankName } ??
+            Bank(name: deposit.bankName.isEmpty ? L10n.Assets.bankFallback : deposit.bankName, icon: "银", colorHex: "1B7F79")
     }
 
     private func yearsText(_ years: Double) -> String {
@@ -1252,6 +1258,7 @@ private struct DepositEditorView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.Common.save) { save() }
                         .disabled(!canSave)
+                        .accessibilityIdentifier("assets.deposit.save.toolbar")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -1397,6 +1404,7 @@ private struct DepositEditorView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .monospacedDigit()
                     .frame(maxWidth: 150)
+                    .accessibilityIdentifier("assets.deposit.amount")
             }
             .frame(height: 44)
             .padding(.horizontal, 14)
@@ -1536,8 +1544,15 @@ private struct DepositEditorView: View {
         guard canSave else { return }
         let value = ((Double(amount) ?? 0) * 100).rounded() / 100
         let r = Double(rate) ?? 0
+        let selectedBankID = banks.first { $0.name == bankName }?.syncID
         if let editing {
+            let oldBankName = editing.bankName
             editing.bankName = bankName
+            if let selectedBankID {
+                editing.bankSyncID = selectedBankID
+            } else if oldBankName != bankName {
+                editing.bankSyncID = nil
+            }
             editing.amount = value
             editing.startDate = startDate
             editing.years = years
@@ -1545,7 +1560,16 @@ private struct DepositEditorView: View {
             editing.interest = interest
             editing.updatedAt = .now
         } else {
-            context.insert(DepositRecord(bankName: bankName, amount: value, startDate: startDate, years: years, rate: r, interest: interest, order: (deposits.map(\.order).max() ?? -1) + 1))
+            context.insert(DepositRecord(
+                bankName: bankName,
+                bankSyncID: selectedBankID,
+                amount: value,
+                startDate: startDate,
+                years: years,
+                rate: r,
+                interest: interest,
+                order: (deposits.map(\.order).max() ?? -1) + 1
+            ))
         }
         do {
             try context.save()

@@ -1,0 +1,187 @@
+import XCTest
+
+final class RecordiOSUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    override func tearDownWithError() throws {
+        app.terminate()
+        app = nil
+    }
+
+    private func launch(_ arguments: [String]) {
+        app.launchArguments = ["-uiTest", "-skipTaxRecalcPrompt"] + arguments
+        app.launch()
+    }
+
+    func testDuplicateReviewCanMergeAllAndApply() {
+        launch(["-seedDuplicateReview"])
+        XCTAssertTrue(
+            app.staticTexts["发现重复数据"].waitForExistence(timeout: 10),
+            "重复审核弹窗未出现"
+        )
+
+        let mergeAll = app.buttons["全部合并"]
+        XCTAssertTrue(mergeAll.waitForExistence(timeout: 3))
+        mergeAll.tap()
+
+        let apply = app.buttons["应用"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 3))
+        apply.tap()
+
+        XCTAssertFalse(
+            app.staticTexts["发现重复数据"].waitForExistence(timeout: 3),
+            "应用后重复审核弹窗未关闭"
+        )
+    }
+
+    func testDuplicateReviewCanKeepAllAndApply() {
+        launch(["-seedDuplicateReview"])
+        XCTAssertTrue(
+            app.staticTexts["发现重复数据"].waitForExistence(timeout: 10),
+            "重复审核弹窗未出现"
+        )
+
+        let keepAll = app.buttons["保留全部"]
+        XCTAssertTrue(keepAll.waitForExistence(timeout: 3))
+        keepAll.tap()
+
+        let apply = app.buttons["应用"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 3))
+        apply.tap()
+
+        XCTAssertFalse(
+            app.staticTexts["发现重复数据"].waitForExistence(timeout: 3),
+            "应用后重复审核弹窗未关闭"
+        )
+    }
+    func testLedgerCanAddRecord() {
+        launch(["-tab", "ledger"])
+
+        let add = app.buttons["tab.addRecord"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+
+        XCTAssertTrue(
+            app.navigationBars["记一笔"].waitForExistence(timeout: 5),
+            "新增账单页未出现"
+        )
+        let amount = app.textFields["editor.amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 3))
+        amount.tap()
+        amount.typeText("12.34")
+
+        let save = app.buttons["editor.save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["已添加账单"].waitForExistence(timeout: 5),
+            "新增账单后未出现成功提示"
+        )
+    }
+
+    func testLedgerPreservesMonthAndFilterAcrossTabs() {
+        launch(["-seedDemo"])
+
+        let calendar = Calendar.current
+        let currentMonth = try! XCTUnwrap(calendar.date(from: calendar.dateComponents([.year, .month], from: Date())))
+        let previousMonth = try! XCTUnwrap(calendar.date(byAdding: .month, value: -1, to: currentMonth))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月"
+        let previousTitle = formatter.string(from: previousMonth)
+
+        let monthPicker = app.buttons["ledger.monthPicker"].firstMatch
+        XCTAssertTrue(monthPicker.waitForExistence(timeout: 8))
+        monthPicker.tap()
+        let previousButton = app.buttons["ledger.month.\(Int(previousMonth.timeIntervalSince1970))"].firstMatch
+        XCTAssertTrue(previousButton.waitForExistence(timeout: 3))
+        previousButton.tap()
+        XCTAssertTrue(app.staticTexts[previousTitle].waitForExistence(timeout: 3))
+
+        let filterButton = app.buttons["ledger.filter"].firstMatch
+        XCTAssertTrue(filterButton.waitForExistence(timeout: 3))
+        filterButton.tap()
+        XCTAssertTrue(app.navigationBars["筛选"].waitForExistence(timeout: 3))
+        app.buttons["支出"].firstMatch.tap()
+        let apply = app.buttons.matching(NSPredicate(format: "label CONTAINS '查看'")).firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 3))
+        apply.tap()
+        XCTAssertTrue(app.staticTexts["支出"].firstMatch.waitForExistence(timeout: 3))
+
+        app.buttons["tab.assets"].tap()
+        app.buttons["tab.ledger"].tap()
+
+        XCTAssertTrue(app.staticTexts[previousTitle].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["支出"].firstMatch.waitForExistence(timeout: 3))
+    }
+
+    func testDepositEditorCanAddDeposit() {
+        launch(["-tab", "assets", "-openDepositEditor"])
+
+        XCTAssertTrue(
+            app.navigationBars["新增存款"].waitForExistence(timeout: 8),
+            "新增存款页未出现"
+        )
+        let amount = app.textFields["assets.deposit.amount"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 3))
+        amount.tap()
+        amount.typeText("1000")
+
+        let save = app.buttons["assets.deposit.save.toolbar"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["已添加存款"].waitForExistence(timeout: 5),
+            "新增存款后未出现成功提示"
+        )
+    }
+
+    func testBankEditorCanAddCustomBank() {
+        launch(["-tab", "assets", "-openBanks", "-openAddBank"])
+
+        XCTAssertTrue(
+            app.navigationBars["增加自定义银行"].waitForExistence(timeout: 8),
+            "新增银行页未出现"
+        )
+        let nameField = app.textFields["bank.name"].firstMatch
+        XCTAssertTrue(nameField.waitForExistence(timeout: 3))
+        nameField.tap()
+        nameField.typeText("UITestBank")
+
+        let save = app.buttons["bank.save"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        save.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["已添加银行"].waitForExistence(timeout: 5),
+            "新增银行后未出现成功提示"
+        )
+    }
+
+    func testImportDataCanImportExcelFixture() {
+        launch(["-tab", "settings", "-openData", "-testExcelFixture"])
+
+        XCTAssertTrue(
+            app.alerts["导入 Excel？"].waitForExistence(timeout: 10),
+            "Excel 导入预览未出现"
+        )
+        let merge = app.buttons["合并导入"].firstMatch
+        XCTAssertTrue(merge.waitForExistence(timeout: 3))
+        merge.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["已导入账单 1 条、工资 0 条、年终奖 0 条、存款 0 条、预算 0 项、分类 0 项、银行 0 家。"].waitForExistence(timeout: 5),
+            "Excel 导入结果未出现"
+        )
+    }
+
+}

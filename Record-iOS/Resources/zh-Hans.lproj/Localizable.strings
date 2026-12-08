@@ -399,6 +399,19 @@
 "sync_conflict_details" = "合并操作";
 "sync_conflict_current" = "当前内容";
 "sync_conflict_apply" = "应用选择";
+
+"sync_salary_duplicate_title" = "发现重复数据";
+"sync_salary_duplicate_message" = "发现 %d 组重复数据，请逐组选择保留或合并；保留不会修改数据。";
+"sync_salary_keep_all" = "保留全部";
+"sync_salary_merge_all" = "全部合并";
+"sync_salary_keep_desc" = "保留：两条都留下，系统会把它们当成两笔独立记录，不再提示合并。";
+"sync_salary_merge" = "合并";
+"sync_salary_merge_desc" = "合并：只留下最新一条，另一条会从本机和同步设备删除。";
+"sync_salary_remove" = "移除";
+"sync_salary_apply" = "应用";
+"sync_salary_review_hint" = "逐组选择，也可以先用上方按钮批量设置，最后点应用。";
+"sync_salary_apply_tip" = "点应用后才会执行；取消不会修改数据。";
+"sync_salary_review_done" = "重复数据已处理";
 "sync_conflict_resolved" = "冲突已处理";
 "sync_merge_confirm_title" = "合并此备份？";
 "sync_merge_confirm_message" = "将把「%@」中的新数据合并到本机，不会清空本机数据。";

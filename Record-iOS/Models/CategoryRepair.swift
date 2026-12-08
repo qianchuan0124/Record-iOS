@@ -4,6 +4,18 @@ import SwiftData
 @MainActor
 enum CategoryRepair {
     static let replacement = "\u{FFFD}"
+    private static let startupVersionKey = "record.category.repairVersion"
+    private static let startupVersion = 2
+
+    @discardableResult
+    static func runIfNeeded(context: ModelContext) -> Report {
+        guard UserDefaults.standard.integer(forKey: startupVersionKey) < startupVersion else {
+            return Report()
+        }
+        let report = run(context: context)
+        UserDefaults.standard.set(startupVersion, forKey: startupVersionKey)
+        return report
+    }
 
     struct Report {
         var renamedCategories = 0

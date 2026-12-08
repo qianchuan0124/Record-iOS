@@ -119,7 +119,12 @@ struct BankManageView: View {
 
             Spacer(minLength: 6)
 
-            Text(L10n.Bank.count(deposits.filter { $0.bankName == bank.name }.count))
+            Text(L10n.Bank.count(deposits.filter { deposit in
+                if let id = bank.syncID {
+                    return deposit.bankSyncID == id || (deposit.bankSyncID == nil && deposit.bankName == bank.name)
+                }
+                return deposit.bankName == bank.name
+            }.count))
                 .font(AppFont.secondary)
                 .foregroundStyle(Theme.text3)
         }
@@ -220,6 +225,7 @@ private struct AddBankView: View {
                             TextField(L10n.Bank.name, text: $name)
                                 .font(AppFont.important)
                                 .multilineTextAlignment(.trailing)
+                                .accessibilityIdentifier("bank.name")
                         }
 
                         fieldDivider
@@ -309,6 +315,7 @@ private struct AddBankView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.Common.save) { save() }
                         .disabled(trimmedName.isEmpty)
+                        .accessibilityIdentifier("bank.save")
                 }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)

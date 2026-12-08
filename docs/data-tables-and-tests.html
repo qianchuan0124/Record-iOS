@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record iOS 数据表与单元测试</title>
+<style>
+ :root { --bg:#0f1419; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --blue:#58a6ff; --green:#7ee787; --yellow:#e3b341; --red:#ff9c94; }
+ * { box-sizing:border-box; }
+ body { margin:0; padding:28px 20px 80px; background:var(--bg); color:var(--text);
+   font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif; }
+ .wrap { max-width:1180px; margin:0 auto; }
+ h1 { font-size:26px; margin:0 0 5px; letter-spacing:.2px; }
+ .sub { color:var(--muted); margin:0 0 20px; font-size:13.5px; }
+ h2 { font-size:19px; margin:30px 0 12px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+ h3 { font-size:15px; margin:20px 0 8px; }
+ p { margin:7px 0; }
+ .muted { color:var(--muted); }
+ .mono, code, pre { font-family:"SF Mono",Menlo,Consolas,monospace; }
+ code { background:#1c2128; padding:1px 5px; border-radius:4px; color:#a5d6ff; font-size:12.5px; }
+ pre { background:#0b0f14; border:1px solid var(--border); border-radius:8px; padding:12px 14px;
+   overflow-x:auto; font-size:12.5px; line-height:1.55; }
+ .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:15px 17px; margin:10px 0; }
+ .note { border-left:3px solid #d29922; padding:8px 12px; background:rgba(210,153,34,.08);
+   border-radius:0 6px 6px 0; font-size:13.5px; margin:10px 0; }
+ .note.safe { border-left-color:#2ea043; background:rgba(46,160,67,.08); }
+ .danger { border-left-color:#f85149; background:rgba(248,81,73,.08); }
+ table { width:100%; border-collapse:collapse; font-size:13.2px; }
+ th { text-align:left; background:#1c2128; color:var(--muted); font-weight:600; padding:8px 10px;
+   border:1px solid var(--border); font-size:12.4px; }
+ td { padding:7px 10px; border:1px solid var(--border); vertical-align:top; }
+ tr:nth-child(even) td { background:rgba(255,255,255,.015); }
+ .tbl-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(520px,1fr)); gap:14px; }
+ @media (max-width:1100px) { .tbl-grid { grid-template-columns:1fr; } }
+ .group-h { grid-column:1/-1; display:flex; align-items:center; gap:8px; margin:18px 0 0; font-size:16.5px; font-weight:600; }
+ .group-h:first-child { margin-top:0; }
+ .group-h .dot-badge { width:9px; height:9px; border-radius:50%; flex:none; }
+ .group-count { font-size:11.5px; font-weight:500; color:var(--muted); border:1px solid var(--border); border-radius:10px; padding:1px 8px; margin-left:4px; }
+ .group-desc { grid-column:1/-1; color:var(--muted); font-size:12.5px; margin:-6px 0 2px 17px; }
+ .tbl-card { background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+ .tbl-head { display:flex; align-items:baseline; gap:10px; padding:10px 14px; border-bottom:1px solid var(--border); background:#1a2029; }
+ .tbl-name { font-weight:700; font-size:14px; font-family:"SF Mono",Menlo,monospace; color:#a5d6ff; }
+ .tbl-purpose { font-size:12px; color:var(--muted); margin-left:auto; text-align:right; }
+ .tbl-card table { font-size:12.4px; }
+ .tbl-card th { padding:6px 10px; font-size:11.8px; }
+ .tbl-card td { padding:5px 10px; vertical-align:top; }
+ .tbl-card tr.pk td { background:rgba(88,166,255,.08); }
+ .tbl-foot { margin-top:auto; padding:8px 14px; border-top:1px dashed var(--border); font-size:12px; color:var(--muted); display:grid; gap:3px; }
+ .tbl-foot b { color:var(--text); font-weight:600; margin-right:6px; }
+ .pk-tag { display:inline-block; font-size:9.5px; font-weight:700; color:#58a6ff; border:1px solid #2f81f7;
+   background:rgba(47,129,247,.14); border-radius:4px; padding:0 4px; margin-left:6px; vertical-align:1px; }
+ .id-tag { display:inline-block; font-size:9.5px; font-weight:700; color:#7ee787; border:1px solid #2ea043;
+   background:rgba(46,160,67,.14); border-radius:4px; padding:0 4px; margin-left:6px; vertical-align:1px; }
+ .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:700;
+   color:#0d1117; font-family:"SF Mono",Menlo,monospace; }
+ .tag.blue { background:#58a6ff; } .tag.green { background:#7ee787; } .tag.yellow { background:#e3b341; }
+ .tag.red { background:#ff9c94; } .tag.purple { background:#d2a8ff; }
+ .stat-row { display:flex; gap:12px; flex-wrap:wrap; }
+ .stat { flex:1 1 150px; background:#1c2128; border:1px solid var(--border); border-radius:8px; padding:11px 14px; }
+ .stat b { display:block; font-size:24px; line-height:1.2; color:#58a6ff; font-family:"SF Mono",Menlo,monospace; }
+ .stat span { color:var(--muted); font-size:12px; }
+ .flow { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:10px; margin:10px 0; }
+ .rel-card { background:var(--card); border:1px solid var(--border); border-left:3px solid #58a6ff; border-radius:8px; padding:11px 14px; }
+ .rel-title { font-size:13px; font-weight:700; margin-bottom:5px; color:#a5d6ff; font-family:"SF Mono",Menlo,monospace; }
+ .rel-body { color:var(--muted); font-size:12.5px; line-height:1.7; }
+ .rel-body strong { color:var(--text); }
+ .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+ .chip { display:inline-block; padding:1px 7px; border-radius:5px; font-size:11px; border:1px solid var(--border); color:var(--muted); }
+ .chip.io { color:#8fb8ff; border-color:#1f6feb; } .chip.desktop { color:#f0b37e; border-color:#db6d28; }
+ .tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); margin:18px 0 0; overflow-x:auto; }
+ .tabs button { background:transparent; border:1px solid transparent; border-bottom:none; color:var(--muted);
+   padding:10px 16px; font-size:13.5px; cursor:pointer; border-radius:8px 8px 0 0; font-family:inherit; white-space:nowrap; }
+ .tabs button:hover { color:var(--text); background:rgba(255,255,255,.03); }
+ .tabs button.active { color:var(--text); background:var(--card); border-color:var(--border); font-weight:600; }
+ .panel { display:none; } .panel.active { display:block; }
+ .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+ @media (max-width:900px) { .two { grid-template-columns:1fr; } }
+ .kv { display:grid; grid-template-columns:150px 1fr; gap:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+ .kv > div { padding:7px 10px; border-bottom:1px solid var(--border); font-size:12.8px; }
+ .kv > div:nth-child(odd) { background:#1c2128; color:var(--muted); }
+ .kv > div:nth-last-child(-n+2) { border-bottom:none; }
+ .small { font-size:12px; }
+ .status { display:inline-block; margin-top:8px; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:700; letter-spacing:.2px; }
+ .status.auto { color:#7ee787; background:rgba(46,160,67,.14); border:1px solid #2ea043; }
+ .status.build { color:#d2a8ff; background:rgba(163,113,247,.14); border:1px solid #a371f7; }
+ .status.manual { color:#e3b341; background:rgba(227,179,65,.12); border:1px solid #9e6a03; }
+ .issue-card .rel-title { margin-bottom:6px; }
+ .issue-card .rel-body { line-height:1.65; }
+ @media (max-width:640px) {
+   body { padding:18px 12px 60px; }
+   .kv { grid-template-columns:1fr; }
+   .kv > div:nth-child(odd) { border-bottom:none; padding-bottom:2px; }
+   .kv > div:nth-child(even) { padding-top:2px; }
+ }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Record iOS 数据表与单元测试</h1>
+<p class="sub">SwiftData 主库 · v2 同步快照 · 待确认/场景辅助数据 · 单元测试用例 · 以当前工程代码为准</p>
+
+<div class="tabs">
+  <button type="button" class="active" onclick="show(0)">① 存储总览</button>
+  <button type="button" onclick="show(1)">② SwiftData 表</button>
+  <button type="button" onclick="show(2)">③ 关系与约束</button>
+  <button type="button" onclick="show(3)">④ 同步快照</button>
+  <button type="button" onclick="show(4)">⑤ 辅助文件</button>
+  <button type="button" onclick="show(5)">⑥ 单元测试</button>
+</div>
+
+<div class="panel active" id="p0">
+  <h2>存储分层</h2>
+  <div class="stat-row">
+    <div class="stat"><b>7</b><span>SwiftData @Model 实体</span></div>
+    <div class="stat"><b>7</b><span>SQLite 业务表</span></div>
+    <div class="stat"><b>v2</b><span>当前跨端快照版本</span></div>
+    <div class="stat"><b>JSON</b><span>同步与辅助数据格式</span></div>
+  </div>
+
+  <div class="card">
+    <table>
+      <tr><th style="width:180px">层次</th><th style="width:300px">位置</th><th>职责</th></tr>
+      <tr><td><b>SwiftData 主库</b></td><td class="mono">Library/Application Support/Record.store</td><td>账单、分类、银行、存款、工资、年终奖、预算的本地事实数据；由 <code>@Model</code> 自动生成 SQLite 表</td></tr>
+      <tr><td><b>v2 同步快照</b></td><td class="mono">.record-state-&lt;deviceID&gt;.json<br>record-backup-*.json</td><td>从主库导出的跨端版本快照；按 <code>syncID</code> 合并，Base 状态按远端设备隔离</td></tr>
+      <tr><td><b>同步墓碑</b></td><td class="mono">record-sync-tombstones.json</td><td>删除事件独立保存，避免删除后重新被远端快照插回</td></tr>
+      <tr><td><b>辅助业务文件</b></td><td class="mono">pending / merchant / scene-*</td><td>待确认账单、商户分类学习、场景识别策略/样本/记录；不属于版本主数据</td></tr>
+      <tr><td><b>非表状态</b></td><td class="mono">UserDefaults / Keychain</td><td>同步目录、自动备份/合并开关、外观、AI 配置、浮动按钮位置等</td></tr>
+    </table>
+  </div>
+
+  <h2>主库与物理表</h2>
+  <div class="card">
+    <p>SwiftData 把每个 <code>@Model</code> 映射为一张物理表。当前工程共有 7 个模型：</p>
+    <table>
+      <tr><th style="width:220px">Swift 模型</th><th style="width:220px">物理表名</th><th>用途</th></tr>
+      <tr><td class="mono">RecordItem</td><td class="mono">ZRECORDITEM</td><td>支出/收入账单</td></tr>
+      <tr><td class="mono">CategoryItem</td><td class="mono">ZCATEGORYITEM</td><td>分类与子分类（按 <code>parentName</code> 自关联）</td></tr>
+      <tr><td class="mono">Bank</td><td class="mono">ZBANK</td><td>内置/自定义银行目录</td></tr>
+      <tr><td class="mono">DepositRecord</td><td class="mono">ZDEPOSITRECORD</td><td>存款记录</td></tr>
+      <tr><td class="mono">SalaryRecord</td><td class="mono">ZSALARYRECORD</td><td>工资记录</td></tr>
+      <tr><td class="mono">AnnualBonus</td><td class="mono">ZANNUALBONUS</td><td>年终奖记录</td></tr>
+      <tr><td class="mono">BudgetItem</td><td class="mono">ZBUDGETITEM</td><td>预算项</td></tr>
+    </table>
+    <div class="note">除业务列外，SwiftData 还会附加 <code>Z_PK</code> 行主键、<code>Z_ENT</code> 实体编号和 <code>Z_OPT</code> 乐观锁版本列。业务层不直接依赖这些列。</div>
+  </div>
+
+  <h2>设计口径</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:190px">口径</th><th>说明</th></tr>
+      <tr><td><b>业务身份</b></td><td><code>syncID</code> 是跨设备稳定身份；物理表没有唯一约束，由 <code>SyncIdentityMigrator</code>、远端快照去重和合并逻辑维护唯一性。</td></tr>
+      <tr><td><b>关联方式</b></td><td>账单用分类名称引用分类，存款用银行名称引用银行，预算用名称引用分类；不是 SwiftData relationship，也没有数据库外键。</td></tr>
+      <tr><td><b>删除</b></td><td>界面删除会删除本地行，同时写入 <code>record-sync-tombstones.json</code>；模型保留 <code>deletedAt</code> 供快照 DTO/合并判断，不依赖本地行保留。</td></tr>
+      <tr><td><b>更新</b></td><td><code>updatedAt</code> 作为字段级合并的时间依据；合并采用 Base/Local/Remote 三方比较。</td></tr>
+      <tr><td><b>来源</b></td><td><code>originPlatform</code> 取 <code>ios</code>/<code>desktop</code>，用于冲突展示和来源判断。</td></tr>
+      <tr><td><b>旧数据</b></td><td>旧 v1 快照没有 <code>syncID</code>，恢复时按内容派生稳定 ID；重复 ID 由迁移器修复，但内容完全相同的两笔不会被自动删掉。</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="panel" id="p1">
+  <h2>SwiftData 实体</h2>
+  <p class="muted">字段名以 Swift 模型为准，SQLite 列名为 SwiftData 生成的物理列；<code>null</code> 表示可选，未写默认值的列由模型初始化保证。</p>
+
+  <h2>表清单与主键</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:110px">类型</th><th style="width:235px">表 / 物理表</th><th style="width:180px">主键</th><th style="width:235px">关联字段</th><th>核心业务字段</th></tr>
+      <tr><td><span class="tag green">交易</span></td><td class="mono">RecordItem / ZRECORDITEM</td><td class="mono">Z_PK；syncID</td><td class="mono">category, subCategory → CategoryItem.name</td><td class="mono">date, amount, typeRaw, remark, countInBudget</td></tr>
+      <tr><td><span class="tag purple">配置</span></td><td class="mono">CategoryItem / ZCATEGORYITEM</td><td class="mono">Z_PK；syncID</td><td class="mono">parentName → CategoryItem.name</td><td class="mono">name, icon, colorHex, order, isArchived, isSystem</td></tr>
+      <tr><td><span class="tag blue">资产</span></td><td class="mono">Bank / ZBANK</td><td class="mono">Z_PK；syncID</td><td class="mono">name ← DepositRecord.bankName</td><td class="mono">name, icon, colorHex, order, isSystem</td></tr>
+      <tr><td><span class="tag blue">资产</span></td><td class="mono">DepositRecord / ZDEPOSITRECORD</td><td class="mono">Z_PK；syncID</td><td class="mono">bankName → Bank.name</td><td class="mono">amount, startDate, years, rate, interest, order</td></tr>
+      <tr><td><span class="tag yellow">薪酬</span></td><td class="mono">SalaryRecord / ZSALARYRECORD</td><td class="mono">Z_PK；syncID</td><td class="mono">无外键关联</td><td class="mono">date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate, taxManual</td></tr>
+      <tr><td><span class="tag yellow">薪酬</span></td><td class="mono">AnnualBonus / ZANNUALBONUS</td><td class="mono">Z_PK；syncID</td><td class="mono">无外键关联</td><td class="mono">date, bonus, tax, taxRate</td></tr>
+      <tr><td><span class="tag red">预算</span></td><td class="mono">BudgetItem / ZBUDGETITEM</td><td class="mono">Z_PK；syncID</td><td class="mono">name → CategoryItem.name</td><td class="mono">name, amount</td></tr>
+    </table>
+    <div class="note"><b>主键口径</b>：<code>Z_PK</code> 是 SwiftData 物理行主键；<code>syncID</code> 是跨设备业务身份，当前没有 SQL UNIQUE 约束，由迁移/合并逻辑保证唯一。</div>
+  </div>
+
+  <div class="tbl-grid">
+    <div class="group-h"><span class="dot-badge" style="background:#2ea043"></span><span>交易数据</span><span class="group-count">1 张</span></div>
+    <div class="group-desc">账单与交易主表；按分类名称关联分类树，账户/预算等维度由业务字段表达。</div>
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">RecordItem</span><span class="tbl-purpose">账单主表 · ZRECORDITEM</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">date</td><td>Date</td><td class="mono">ZDATE TIMESTAMP</td><td>now</td><td>账单发生时间</td></tr>
+        <tr><td class="mono">amount</td><td>Double</td><td class="mono">ZAMOUNT FLOAT</td><td>0</td><td>正数金额；方向由 <code>typeRaw</code> 决定</td></tr>
+        <tr><td class="mono">typeRaw</td><td>String</td><td class="mono">ZTYPERAW VARCHAR</td><td>expense</td><td><code>expense</code> / <code>income</code>；计算属性 <code>type</code></td></tr>
+        <tr><td class="mono">category</td><td>String</td><td class="mono">ZCATEGORY VARCHAR</td><td>""</td><td>一级分类名称，关联 <code>CategoryItem.name</code></td></tr>
+        <tr><td class="mono">subCategory</td><td>String</td><td class="mono">ZSUBCATEGORY VARCHAR</td><td>""</td><td>子分类名称，关联 <code>CategoryItem.name</code></td></tr>
+        <tr><td class="mono">remark</td><td>String</td><td class="mono">ZREMARK VARCHAR</td><td>""</td><td>备注/商户</td></tr>
+        <tr><td class="mono">countInBudget</td><td>Bool</td><td class="mono">ZCOUNTINBUDGET INTEGER</td><td>true</td><td>是否计入预算，0/1</td></tr>
+        <tr><td class="mono">createdAt</td><td>Date</td><td class="mono">ZCREATEDAT TIMESTAMP</td><td>now</td><td>本地创建时间；合并计划恢复时保留</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份；旧数据迁移时回填</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>字段级合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步 DTO 删除标记；本地删除另写 tombstone</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>计算属性</b><code>type</code>、<code>signedAmount</code>，不落表。</div><div><b>索引</b>仅隐式 <code>Z_PK</code>。</div></div>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#a371f7"></span><span>分类配置</span><span class="group-count">1 张</span></div>
+    <div class="group-desc">分类与子分类配置树；按 <code>parentName</code> 自关联，内置分类与自定义分类共用一张表。</div>
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">CategoryItem</span><span class="tbl-purpose">分类树 · ZCATEGORYITEM</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">name</td><td>String</td><td class="mono">ZNAME VARCHAR</td><td>""</td><td>分类名称；与 <code>parentName</code> 组成逻辑路径</td></tr>
+        <tr><td class="mono">icon</td><td>String</td><td class="mono">ZICON VARCHAR</td><td>其</td><td>短图标字</td></tr>
+        <tr><td class="mono">colorHex</td><td>String</td><td class="mono">ZCOLORHEX VARCHAR</td><td>#94A3B8</td><td>颜色；模型默认值带 <code>#</code>，展示层按页面约定处理</td></tr>
+        <tr><td class="mono">order</td><td>Int</td><td class="mono">ZORDER INTEGER</td><td>0</td><td>同级排序；种子分类按 0/100/200… 分组</td></tr>
+        <tr><td class="mono">parentName</td><td>String?</td><td class="mono">ZPARENTNAME VARCHAR</td><td>null</td><td>父分类名称；一级分类为 <code>null</code></td></tr>
+        <tr><td class="mono">isArchived</td><td>Bool</td><td class="mono">ZISARCHIVED INTEGER</td><td>false</td><td>归档标记；分类 UI 当前以归档替代主动删除</td></tr>
+        <tr><td class="mono">isSystem</td><td>Bool</td><td class="mono">ZISSYSTEM INTEGER</td><td>false</td><td>是否内置种子分类；种子共 76 条</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份；旧数据回填</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>自关联</b><code>parentName</code> → <code>name</code>，按名称而非 ID。</div><div><b>无 createdAt</b>，时间信息只保留在 <code>updatedAt</code>。</div></div>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#1f6feb"></span><span>资产数据</span><span class="group-count">2 张</span></div>
+    <div class="group-desc">银行目录与存款记录；存款按 <code>bankName</code> 引用银行名称，不存 bankID。</div>
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">Bank</span><span class="tbl-purpose">银行目录 · ZBANK</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">name</td><td>String</td><td class="mono">ZNAME VARCHAR</td><td>""</td><td>银行名称；存款通过名称关联</td></tr>
+        <tr><td class="mono">icon</td><td>String</td><td class="mono">ZICON VARCHAR</td><td>银</td><td>短图标字</td></tr>
+        <tr><td class="mono">colorHex</td><td>String</td><td class="mono">ZCOLORHEX VARCHAR</td><td>2E6BD6</td><td>颜色值，模型默认不带 <code>#</code></td></tr>
+        <tr><td class="mono">order</td><td>Int</td><td class="mono">ZORDER INTEGER</td><td>0</td><td>目录排序</td></tr>
+        <tr><td class="mono">isSystem</td><td>Bool</td><td class="mono">ZISSYSTEM INTEGER</td><td>false</td><td>内置银行为 true，只在本机维护，不进入 <code>customBanks</code></td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份；自定义银行参与同步</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>内置 vs 自定义</b>内置银行不写入快照；只同步 <code>isSystem == false</code> 的自定义银行。</div></div>
+    </div>
+
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">DepositRecord</span><span class="tbl-purpose">存款记录 · ZDEPOSITRECORD</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">bankName</td><td>String</td><td class="mono">ZBANKNAME VARCHAR</td><td>""</td><td>引用 <code>Bank.name</code>，无外键</td></tr>
+        <tr><td class="mono">amount</td><td>Double</td><td class="mono">ZAMOUNT FLOAT</td><td>0</td><td>本金</td></tr>
+        <tr><td class="mono">startDate</td><td>Date</td><td class="mono">ZSTARTDATE TIMESTAMP</td><td>now</td><td>起存日</td></tr>
+        <tr><td class="mono">years</td><td>Double</td><td class="mono">ZYEARS FLOAT</td><td>1</td><td>存期（年）</td></tr>
+        <tr><td class="mono">rate</td><td>Double</td><td class="mono">ZRATE FLOAT</td><td>0</td><td>年利率百分数，如 2.45</td></tr>
+        <tr><td class="mono">interest</td><td>Double</td><td class="mono">ZINTEREST FLOAT</td><td>0</td><td>利息金额</td></tr>
+        <tr><td class="mono">order</td><td>Int</td><td class="mono">ZORDER INTEGER</td><td>0</td><td>展示排序</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>计算属性</b><code>maturityDate</code>，按 <code>years * 365.25</code> 计算，不落表。</div></div>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#d29922"></span><span>薪酬数据</span><span class="group-count">2 张</span></div>
+    <div class="group-desc">工资与年终奖；各自独立保存发放日期、金额、税额和税率，计算属性不落表。</div>
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">SalaryRecord</span><span class="tbl-purpose">工资记录 · ZSALARYRECORD</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">date</td><td>Date</td><td class="mono">ZDATE TIMESTAMP</td><td>now</td><td>工资月份/日期</td></tr>
+        <tr><td class="mono">baseSalary</td><td>Double</td><td class="mono">ZBASESALARY FLOAT</td><td>0</td><td>基本工资</td></tr>
+        <tr><td class="mono">overtimePay</td><td>Double</td><td class="mono">ZOVERTIMEPAY FLOAT</td><td>0</td><td>加班费</td></tr>
+        <tr><td class="mono">oneTimeBonus</td><td>Double</td><td class="mono">ZONETIMEBONUS FLOAT</td><td>0</td><td>一次性奖金</td></tr>
+        <tr><td class="mono">socialInsurance</td><td>Double</td><td class="mono">ZSOCIALINSURANCE FLOAT</td><td>0</td><td>五险一金</td></tr>
+        <tr><td class="mono">tax</td><td>Double</td><td class="mono">ZTAX FLOAT</td><td>0</td><td>税额</td></tr>
+        <tr><td class="mono">taxRate</td><td>Double</td><td class="mono">ZTAXRATE FLOAT</td><td>3</td><td>税率百分数</td></tr>
+        <tr><td class="mono">taxManual</td><td>Bool</td><td class="mono">ZTAXMANUAL INTEGER</td><td>false</td><td>手动个税标记；桌面端年度重算会跳过该记录</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>计算属性</b><code>gross</code>、<code>netPay</code>，不落表。</div></div>
+    </div>
+
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">AnnualBonus</span><span class="tbl-purpose">年终奖 · ZANNUALBONUS</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">date</td><td>Date</td><td class="mono">ZDATE TIMESTAMP</td><td>now</td><td>发放日期</td></tr>
+        <tr><td class="mono">bonus</td><td>Double</td><td class="mono">ZBONUS FLOAT</td><td>0</td><td>奖金金额</td></tr>
+        <tr><td class="mono">tax</td><td>Double</td><td class="mono">ZTAX FLOAT</td><td>0</td><td>个税</td></tr>
+        <tr><td class="mono">taxRate</td><td>Double</td><td class="mono">ZTAXRATE FLOAT</td><td>10</td><td>税率百分数</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>计算属性</b><code>netPay</code>，不落表。</div></div>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#f85149"></span><span>预算数据</span><span class="group-count">1 张</span></div>
+    <div class="group-desc">预算项；名称通常对应一级分类名称，按名称逻辑关联，不是数据库外键。</div>
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">BudgetItem</span><span class="tbl-purpose">预算项 · ZBUDGETITEM</span></div>
+      <table>
+        <tr><th style="width:128px">字段</th><th style="width:100px">Swift 类型</th><th style="width:110px">SQLite 列</th><th style="width:100px">默认值</th><th>说明</th></tr>
+        <tr class="pk"><td class="mono">Z_PK <span class="pk-tag">PK</span></td><td>Int</td><td class="mono">INTEGER</td><td>—</td><td>SwiftData 行主键</td></tr>
+        <tr><td class="mono">name</td><td>String</td><td class="mono">ZNAME VARCHAR</td><td>""</td><td>预算名称；通常对应一级分类名称</td></tr>
+        <tr><td class="mono">amount</td><td>Double</td><td class="mono">ZAMOUNT FLOAT</td><td>0</td><td>预算金额</td></tr>
+        <tr><td class="mono">syncID <span class="id-tag">ID</span></td><td>UUID?</td><td class="mono">ZSYNCID BLOB</td><td>随机 UUID</td><td>跨设备身份</td></tr>
+        <tr><td class="mono">updatedAt</td><td>Date?</td><td class="mono">ZUPDATEDAT TIMESTAMP</td><td>now</td><td>合并时间依据</td></tr>
+        <tr><td class="mono">deletedAt</td><td>Date?</td><td class="mono">ZDELETEDAT TIMESTAMP</td><td>null</td><td>同步删除标记</td></tr>
+        <tr><td class="mono">originPlatform</td><td>String?</td><td class="mono">ZORIGINPLATFORM VARCHAR</td><td>ios</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>无 createdAt</b>，预算只保留名称、金额和同步元数据。</div><div><b>关联</b>按名称逻辑关联分类，不是外键。</div></div>
+    </div>
+  </div>
+
+  <h2>字段类型索引</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:130px">类型</th><th style="width:360px">字段</th><th>说明</th></tr>
+      <tr><td><span class="tag blue">标识</span></td><td class="mono">Z_PK, syncID</td><td>数据库行主键与跨设备业务身份；syncID 无 SQL UNIQUE 约束</td></tr>
+      <tr><td><span class="tag purple">时间</span></td><td class="mono">date, createdAt, updatedAt, deletedAt</td><td>业务日期、本地创建时间、合并时间和删除标记</td></tr>
+      <tr><td><span class="tag green">金额/数值</span></td><td class="mono">amount, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate, bonus, years, rate, interest</td><td>金额、税额、税率、存期和利率；金额在账单中统一为正数</td></tr>
+      <tr><td><span class="tag yellow">布尔</span></td><td class="mono">countInBudget, isArchived, isSystem, taxManual</td><td>是否计入预算、分类归档、内置数据标记</td></tr>
+      <tr><td><span class="tag green">文本</span></td><td class="mono">typeRaw, category, subCategory, remark, name, icon, colorHex, parentName, bankName, originPlatform</td><td>枚举文本、名称引用、展示元数据和来源平台</td></tr>
+      <tr><td><span class="tag red">排序</span></td><td class="mono">order</td><td>分类/银行/存款的展示顺序，不是主键</td></tr>
+    </table>
+  </div>
+
+  <div class="note">SwiftData 的 SQLite 列并不声明所有 Swift 默认值和可空性；上表“默认值”来自模型初始化，实际旧库行可能为 <code>NULL</code>，读取时由迁移/修复逻辑补齐。</div>
+</div>
+
+<div class="panel" id="p2">
+  <h2>实体关系</h2>
+  <div class="flow">
+    <div class="rel-card">
+      <div class="rel-title">RecordItem → CategoryItem</div>
+      <div class="rel-body"><strong>category / subCategory</strong>（名称）→ <strong>CategoryItem.name</strong>，配合 <strong>parentName</strong> 定位子分类。分类改名时合并逻辑会联动更新账单引用。</div>
+      <div class="chips"><span class="chip">无外键</span><span class="chip">名称关联</span><span class="chip">分类改名联动</span></div>
+    </div>
+    <div class="rel-card">
+      <div class="rel-title">CategoryItem → CategoryItem</div>
+      <div class="rel-body"><strong>parentName</strong> → 同级 <strong>name</strong>。一级分类 <code>parentName = null</code>；分类树由名称路径重建，不存 parent ID。</div>
+      <div class="chips"><span class="chip">自关联</span><span class="chip">按名称</span><span class="chip">无级联删除</span></div>
+    </div>
+    <div class="rel-card">
+      <div class="rel-title">DepositRecord → Bank</div>
+      <div class="rel-body"><strong>bankName</strong> → <strong>Bank.name</strong>。内置银行由 App 本地补齐，自定义银行才进入同步快照；存款不存 bankID。</div>
+      <div class="chips"><span class="chip">无外键</span><span class="chip">内置/自定义</span><span class="chip">名称关联</span></div>
+    </div>
+    <div class="rel-card">
+      <div class="rel-title">BudgetItem → CategoryItem</div>
+      <div class="rel-body"><strong>BudgetItem.name</strong> 逻辑对应一级分类名称；分类改名时预算名称会联动更新。不是数据库外键。</div>
+      <div class="chips"><span class="chip">无外键</span><span class="chip">名称关联</span><span class="chip">改名联动</span></div>
+    </div>
+  </div>
+
+  <h2>约束与索引</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:190px">项目</th><th>现状</th></tr>
+      <tr><td><b>物理主键</b></td><td><code>Z_PK</code> 自增/行主键；另有 SwiftData 内部 <code>Z_ENT</code>、<code>Z_OPT</code>。</td></tr>
+      <tr><td><b>业务 ID</b></td><td><code>syncID</code> 为 UUID，物理列为 <code>BLOB</code>；没有 SQL UNIQUE 约束，靠迁移和合并逻辑保证唯一。</td></tr>
+      <tr><td><b>外键</b></td><td>没有声明外键；分类、银行、预算都按名称引用，删除父对象不会自动级联。</td></tr>
+      <tr><td><b>显式索引</b></td><td>当前工程没有 <code>@Index</code> 或自定义索引，只有 SwiftData 内部主键索引。</td></tr>
+      <tr><td><b>删除策略</b></td><td>账单 UI 删除行并写入 tombstone；分类当前 UI 走归档；同步层另有 <code>deletedAt</code> 和 <code>TombstoneDTO</code>。</td></tr>
+      <tr><td><b>时间字段</b></td><td>只有 <code>RecordItem</code> 有 <code>createdAt</code>；其余模型用 <code>updatedAt</code>；<code>deletedAt</code> 为同步删除标记。</td></tr>
+      <tr><td><b>内置数据</b></td><td>分类种子 76 条（<code>isSystem=true</code>）；内置银行只在本机维护；内置数据不随 <code>customBanks</code> 同步。</td></tr>
+    </table>
+  </div>
+
+  <h2>旧数据与重复 ID</h2>
+  <div class="card">
+    <ul>
+      <li>旧 v1 快照的实体没有 <code>syncID</code>，恢复时按内容派生稳定 ID；同一天/同金额/同分类/同备注/同计入预算的旧记录可能得到同一个 ID。</li>
+      <li><code>SyncIdentityMigrator</code> 在启动、快照恢复、桌面数据库导入和合并前修复重复 <code>syncID</code>；不会删除内容相同的两笔真实账单。</li>
+      <li>远端 v2 快照内部重复 ID 由 <code>SyncV2Merge.disambiguateDuplicateIds</code> 重新分配后缀 ID；本地重复由迁移器处理。</li>
+      <li><code>pairLegacyRecords</code> 只对旧版稳定 UUID 记录做内容配对，目的是避免同一条旧记录因 ID 派生差异被重复插入。</li>
+    </ul>
+    <div class="note danger"><b>注意</b>：唯一性是通过应用逻辑维护的，不是数据库约束；直接改 SQLite 或导入未修复的旧数据，仍可能出现重复 ID。内容重复也不会自动清理。</div>
+  </div>
+</div>
+
+<div class="panel" id="p3">
+  <h2>v2 同步快照</h2>
+  <div class="card">
+    <p>当前快照文件使用 <code>schemaVersion: 2</code>，由 <code>SyncSnapshot.makeData</code> 从主库导出。旧 v1（缺少 <code>schemaVersion</code>）只支持整库恢复，不参与字段级合并。</p>
+    <table>
+      <tr><th style="width:210px">顶层字段</th><th style="width:130px">类型</th><th>说明</th></tr>
+      <tr><td class="mono">schemaVersion</td><td>Int</td><td>2；缺失按 v1 处理</td></tr>
+      <tr><td class="mono">deviceID</td><td>String?</td><td>设备稳定 ID；用于 Base 状态隔离</td></tr>
+      <tr><td class="mono">platform</td><td>String?</td><td><code>ios</code> / <code>desktop</code></td></tr>
+      <tr><td class="mono">createdAt</td><td>ISO8601</td><td>快照创建时间</td></tr>
+      <tr><td class="mono">device</td><td>String</td><td>设备显示名</td></tr>
+      <tr><td class="mono">hardware</td><td>HardwareDTO?</td><td>硬件标识/型号名，排查用</td></tr>
+      <tr><td class="mono">records</td><td>RecordDTO[]</td><td>账单</td></tr>
+      <tr><td class="mono">categories</td><td>CategoryDTO[]</td><td>分类/子分类</td></tr>
+      <tr><td class="mono">customBanks</td><td>BankDTO[]?</td><td>只含 <code>isSystem == false</code> 的自定义银行</td></tr>
+      <tr><td class="mono">deposits</td><td>DepositDTO[]</td><td>存款</td></tr>
+      <tr><td class="mono">salaries</td><td>SalaryDTO[]</td><td>工资</td></tr>
+      <tr><td class="mono">bonuses</td><td>BonusDTO[]</td><td>年终奖</td></tr>
+      <tr><td class="mono">budgets</td><td>BudgetDTO[]</td><td>预算项</td></tr>
+      <tr><td class="mono">budgetSettings</td><td>BudgetSettingsDTO?</td><td>预算周期、起止日、收入口径；字段可选，缺失保留本机</td></tr>
+      <tr><td class="mono">payrollSettings</td><td>PayrollSettingsDTO?</td><td>工资个税归属月、是否计入总览；字段缺失保留本机</td></tr>
+      <tr><td class="mono">sceneProfiles</td><td>SceneRecognitionProfile[]?</td><td>用户自建场景策略</td></tr>
+      <tr><td class="mono">sceneSamples</td><td>Map&lt;UUID, SceneStoredSample&gt;?</td><td>场景识别样本</td></tr>
+      <tr><td class="mono">tombstones</td><td>TombstoneDTO[]?</td><td>删除墓碑</td></tr>
+    </table>
+    <div class="note danger"><b>旧版 iOS 兼容</b>：旧客户端把 <code>salaryTaxMonthMode</code> 当作必填字段。桌面端只要输出 <code>payrollSettings</code>，就必须同时写 <code>salaryTaxMonthMode</code>（没有 payroll 设置时用 <code>current</code>），不能只输出 <code>includePayroll</code>。</div>
+  </div>
+
+  <h2>DTO 字段映射</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:150px">DTO</th><th>业务字段</th><th style="width:275px">公共同步字段</th></tr>
+      <tr><td class="mono">RecordDTO</td><td class="mono">date, amount, typeRaw, category, subCategory, remark, countInBudget</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">CategoryDTO</td><td class="mono">name, icon, colorHex, order, parentName, isArchived, isSystem</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">BankDTO</td><td class="mono">name, icon, colorHex, order</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">DepositDTO</td><td class="mono">bankName, amount, startDate, years, rate, interest, order</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">SalaryDTO</td><td class="mono">date, baseSalary, overtimePay, oneTimeBonus, socialInsurance, tax, taxRate, taxManual?</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">BonusDTO</td><td class="mono">date, bonus, tax, taxRate</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">BudgetDTO</td><td class="mono">name, amount</td><td class="mono">syncID, updatedAt, deletedAt, originPlatform</td></tr>
+      <tr><td class="mono">TombstoneDTO</td><td class="mono">type, syncID, deletedAt</td><td>—</td></tr>
+    </table>
+    <div class="note">DTO 的 <code>syncID</code> 统一使用大写 UUID 字符串；日期使用 ISO8601；<code>deletedAt</code> 非空的远端实体只按墓碑处理，不参与新增/更新。</div>
+  </div>
+
+  <h2>同步文件与 Base</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:310px">文件</th><th>用途</th></tr>
+      <tr><td class="mono">.record-state-&lt;deviceID&gt;.json</td><td>每台设备的隐藏固定状态快照，覆盖更新；自动合并优先读取最新 peer state</td></tr>
+      <tr><td class="mono">record-backup-yyyyMMdd-HHmmss-&lt;deviceID&gt;.json</td><td>版本快照；保留最近 5 份；可恢复，v2 可合并</td></tr>
+      <tr><td class="mono">record-sync-base-v2-&lt;deviceID&gt;.json</td><td>按远端设备保存的 Base 状态，用于下一次三方合并</td></tr>
+      <tr><td class="mono">record-sync-tombstones.json</td><td>本地删除墓碑，类型 + syncID + deletedAt；保留约 5 年</td></tr>
+      <tr><td class="mono">record_*.db + *.categories.json</td><td>桌面端数据库快照与分类侧车；iOS 恢复 .db 时读取</td></tr>
+    </table>
+    <div class="note safe"><b>合并口径</b>：本地主库是当前事实，快照是导出视图；合并先算 plan，再统一应用。Base 只用于判断“谁改了什么”，不是另一份业务表。</div>
+  </div>
+</div>
+
+<div class="panel" id="p4">
+  <h2>辅助 JSON 文件</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:280px">文件</th><th style="width:210px">顶层结构</th><th>说明</th></tr>
+      <tr><td class="mono">record-pending-bills.json</td><td class="mono">PendingBillFile</td><td>待确认账单；不是版本快照，不参与主数据恢复</td></tr>
+      <tr><td class="mono">pending-bills.json</td><td class="mono">PendingBillFile</td><td>待确认账单本地副本</td></tr>
+      <tr><td class="mono">record-merchant-categories.json</td><td class="mono">LearnedCategoryFile</td><td>商户 → 分类/子分类学习规则</td></tr>
+      <tr><td class="mono">record-scene-profiles.json</td><td class="mono">SceneProfileFile</td><td>用户自建场景识别策略</td></tr>
+      <tr><td class="mono">record-scene-profile-samples.json</td><td class="mono">Map&lt;UUID, SceneStoredSample&gt;</td><td>场景识别 OCR 样本</td></tr>
+      <tr><td class="mono">record-scene-records.json</td><td class="mono">SceneRecognitionRecordFile</td><td>场景识别记录元数据；媒体仅本机</td></tr>
+      <tr><td class="mono">record-sync-tombstones.json</td><td class="mono">Tombstone[]</td><td>统一同步删除墓碑</td></tr>
+    </table>
+  </div>
+
+  <h2>辅助表字段</h2>
+  <div class="tbl-grid">
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">PendingBillFile</span><span class="tbl-purpose">待确认账单</span></div>
+      <table>
+        <tr><th style="width:135px">字段</th><th style="width:115px">类型</th><th>说明</th></tr>
+        <tr><td class="mono">version</td><td>Int</td><td>当前为 1</td></tr>
+        <tr><td class="mono">items[]</td><td>PendingBill[]</td><td>id, date, amount, typeRaw, category, subCategory, remark, createdAt, updatedAt</td></tr>
+        <tr><td class="mono">tombstones[]</td><td>PendingBillTombstone[]</td><td>id, deletedAt</td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>同步键</b>按 <code>id</code>；按 <code>updatedAt</code> 取新。</div><div><b>Pending 文件指纹</b><code>分钟 + 金额 + 类型 + 备注</code>（分类不参与）。</div><div><b>确认入账</b>按<code>分钟 + 类型 + 金额 + 分类 + 子分类 + 备注</code>；日期-only 记录回退到自然日级匹配。</div></div>
+    </div>
+
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">LearnedCategoryFile</span><span class="tbl-purpose">商户分类学习</span></div>
+      <table>
+        <tr><th style="width:135px">字段</th><th style="width:115px">类型</th><th>说明</th></tr>
+        <tr><td class="mono">version</td><td>Int</td><td>当前为 1</td></tr>
+        <tr><td class="mono">rules[]</td><td>LearnedCategoryRule[]</td><td>merchantKey, category, subCategory, hits, updatedAt</td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>合并键</b><code>merchantKey</code>。</div><div><b>优先</b>updatedAt 更新；相同则 hits 更大。</div></div>
+    </div>
+
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">SceneProfileFile</span><span class="tbl-purpose">场景策略</span></div>
+      <table>
+        <tr><th style="width:135px">字段</th><th style="width:115px">类型</th><th>说明</th></tr>
+        <tr><td class="mono">version</td><td>Int</td><td>当前为 1</td></tr>
+        <tr><td class="mono">profiles[]</td><td>SceneRecognitionProfile[]</td><td>id, name, keywords, excludeKeywords, dateDirection, merchantDirection, maxDistance, ignoreWords, ignoreRegex, isEnabled, priority, source, version, createdAt, updatedAt</td></tr>
+        <tr><td class="mono">tombstones[]</td><td>SceneProfileTombstone[]</td><td>id, deletedAt</td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>合并键</b><code>id</code>；按 <code>updatedAt</code> 取新。</div></div>
+    </div>
+
+    <div class="tbl-card">
+      <div class="tbl-head"><span class="tbl-name">SceneRecognitionRecordFile</span><span class="tbl-purpose">场景识别记录</span></div>
+      <table>
+        <tr><th style="width:135px">字段</th><th style="width:115px">类型</th><th>说明</th></tr>
+        <tr><td class="mono">version</td><td>Int</td><td>当前为 1</td></tr>
+        <tr><td class="mono">records[]</td><td>SceneRecognitionRecord[]</td><td>id, createdAt, source, mediaKind, mediaFilename, bills, ignored, lineTexts, storedLines, profileName, profile, mediaHash, lastAI*, processedAt, updatedAt</td></tr>
+        <tr><td class="mono">tombstones[]</td><td>SceneRecognitionTombstone[]</td><td>id, deletedAt</td></tr>
+        <tr><td class="mono">processed[]</td><td>SceneRecognitionProcessedMarker[]?</td><td>id, processedAt</td></tr>
+      </table>
+      <div class="tbl-foot"><div><b>合并键</b><code>id</code>；媒体文件不进入 JSON。</div></div>
+    </div>
+  </div>
+
+  <h2>非表状态</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:310px">存储键</th><th>用途</th></tr>
+      <tr><td class="mono">record.budget.preferences.v1</td><td>预算周期/起止日/收入口径（Data/JSON）</td></tr>
+      <tr><td class="mono">record.payroll.preferences.v1</td><td>工资个税归属月、是否计入总览（Data/JSON）</td></tr>
+      <tr><td class="mono">record.sync.folderBookmark / folderName</td><td>同步目录安全书签与显示名</td></tr>
+      <tr><td class="mono">record.sync.autoBackup / autoMerge</td><td>自动备份/自动合并开关</td></tr>
+      <tr><td class="mono">record.sync.lastBackupAt / lastBackupText</td><td>最近备份时间与展示文案</td></tr>
+      <tr><td class="mono">record.sync.lastAutoMergeStates</td><td>已处理 peer state 列表，避免重复自动合并</td></tr>
+      <tr><td class="mono">ai.providers / ai.providers.active</td><td>AI 服务配置；API Key 存 Keychain</td></tr>
+      <tr><td class="mono">pending.window.* / pending.button.*</td><td>待确认浮窗/悬浮按钮位置和展开状态</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="panel" id="p5">
+  <h2>单元测试</h2>
+  <p class="sub">按业务模块重要程度排序；当前 41 个 iOS XCTest 全部自动化。</p>
+
+  <div class="stat-row">
+    <div class="stat"><b>41</b><span>XCTest 用例</span></div>
+    <div class="stat"><b>5</b><span>业务分组</span></div>
+    <div class="stat"><b>2</b><span>测试 Target</span></div>
+    <div class="stat"><b>41</b><span>通过用例</span></div>
+  </div>
+
+  <div class="card">
+    <h3>运行测试</h3>
+    <pre><code>Scripts/run_tests.sh
+# 或
+xcodebuild test \
+  -project Record-iOS.xcodeproj \
+  -scheme Record-iOS \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro'</code></pre>
+    <p class="muted">XCTest · 内存 SwiftData context · 测试文件 <code>Record-iOSTests/MainIssuesTests.swift</code>；默认模拟器可用 <code>SIMULATOR_DESTINATION</code> 覆盖。</p>
+  </div>
+
+  <div class="tbl-grid">
+    <div class="group-h"><span class="dot-badge" style="background:#f85149"></span><span>P0 · 同步身份与快照恢复</span><span class="group-count">6 项</span></div>
+    <div class="group-desc">最高优先级：所有业务实体跨快照保持 syncID；存款优先按银行 ID 恢复，旧快照保留名称兼容，旧数据迁移保证身份唯一。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">全实体快照回环</div>
+      <div class="rel-body">账单、分类、银行、存款、工资、年终奖、预算写入快照后恢复，7 类 syncID 全部保持不变。</div>
+      <span class="status auto">XCTest · 全实体身份</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">快照写入 bankSyncID</div>
+      <div class="rel-body">存款 DTO 同时写入 <code>bankSyncID</code> 和 <code>bankName</code>，并且 <code>bankSyncID</code> 指向对应银行。</div>
+      <span class="status auto">XCTest · 快照写入</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">恢复优先使用 bankSyncID</div>
+      <div class="rel-body">银行名称变化时，恢复优先按 <code>bankSyncID</code> 解析本地银行名称，存款落到新银行名称。</div>
+      <span class="status auto">XCTest · 恢复优先级</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">旧快照按名称兜底</div>
+      <div class="rel-body">缺少 <code>bankSyncID</code> 的旧快照仍按 <code>bankName</code> 恢复，保持旧数据兼容。</div>
+      <span class="status manual">XCTest · 旧快照兼容</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">银行改名不丢银行身份</div>
+      <div class="rel-body">存款已经持久化 <code>bankSyncID</code> 后，即使银行展示名变化，快照仍写入原银行 ID，而不是重新按名称猜测。</div>
+      <span class="status auto">XCTest · 银行身份持久化</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">旧数据身份迁移</div>
+      <div class="rel-body">相同内容但缺少 syncID 的旧记录迁移后获得非空且互不重复的稳定身份，避免首次同步再次判重。</div>
+      <span class="status build">XCTest · 身份迁移</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#a371f7"></span><span>P0 · 重复数据审核</span><span class="group-count">6 项</span></div>
+    <div class="group-desc">审核状态、保留和合并动作必须闭环；避免残留弹窗、误删记录、混合选择失效或重复项回流。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">重置审核状态</div>
+      <div class="rel-body"><code>resetReviewedIDs()</code> 同时清空已确认 ID 和当前 <code>pending</code>，清空/恢复后不再展示旧审核弹窗。</div>
+      <span class="status auto">XCTest · 状态重置</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">过期 review 拒绝应用</div>
+      <div class="rel-body">弹窗打开后如果同步扫描替换了 <code>pending</code>，旧 review 的 choices 不会再被套用到新分组。</div>
+      <span class="status auto">XCTest · 并发审核</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">逐组合并重复记录</div>
+      <div class="rel-body">选择合并后只保留最新一条，其余重复记录删除并写入墓碑，审核弹窗关闭。</div>
+      <span class="status auto">XCTest · 重复合并</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">保留不修改数据</div>
+      <div class="rel-body">选择保留后两条记录都保留，不写删除墓碑；再次扫描时该组不再出现。</div>
+      <span class="status auto">XCTest · 保留审核</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">混合保留 / 合并</div>
+      <div class="rel-body">同一次应用里一组选择合并、另一组选择保留，两组互不影响。</div>
+      <span class="status auto">XCTest · 多组 action map</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">三条以上重复</div>
+      <div class="rel-body">同一组三条以上时只保留最新一条，其余全部删除，避免只处理两条的边界漏洞。</div>
+      <span class="status auto">XCTest · 3+ 重复</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#58a6ff"></span><span>P1 · 同步合并与墓碑</span><span class="group-count">8 项</span></div>
+    <div class="group-desc">跨设备合并必须能接收远端新增数据，并正确执行远端删除墓碑。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">远端记录插入</div>
+      <div class="rel-body">本机为空时合并远端快照，远端账单按 syncID 插入本机，冲突列表为空。</div>
+      <span class="status auto">XCTest · 合并插入</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">字段冲突人工选择</div>
+      <div class="rel-body">双端修改同一账单金额时生成冲突；选择远端后金额落库，验证冲突计划应用链路。</div>
+      <span class="status auto">XCTest · 冲突选择</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">旧版银行补稳定 ID</div>
+      <div class="rel-body">远端旧快照中的自定义银行缺少 syncID 时，按银行名派生稳定 ID 后再合并，避免整条银行被跳过。</div>
+      <span class="status auto">XCTest · 旧库兼容</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">银行 ID 冲突人工选择</div>
+      <div class="rel-body">双端把同一笔存款关联到不同银行时生成 <code>bankSyncID</code> 冲突，选择远端后银行引用落库。</div>
+      <span class="status auto">XCTest · 银行 ID 冲突</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">银行改名同步存款引用</div>
+      <div class="rel-body">合并远端银行名称后，本机同 bankSyncID 的存款 bankName 同步更新，资产页不再显示旧银行。</div>
+      <span class="status auto">XCTest · 银行改名</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">远端墓碑删除</div>
+      <div class="rel-body">远端墓碑时间晚于本机更新时间时，本机对应记录被删除，避免旧快照把数据带回来。</div>
+      <span class="status auto">XCTest · 墓碑删除</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#e3b341"></span><span>P1 · 工资税务</span><span class="group-count">3 项</span></div>
+    <div class="group-desc">工资累计预扣和年终奖单独计税是资产模块的核心计算，必须锁定税额、税率和实发。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">单月工资预扣</div>
+      <div class="rel-body">2 万工资、无五险一金、当前月计算，税额 450、税率 3%、实发 19550。</div>
+      <span class="status auto">XCTest · 工资个税</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">累计收入跨税率档</div>
+      <div class="rel-body">前两月各 2 万且已扣 450，三月累计应纳税所得额进入 10% 档，三月税额 1080、税率 10%。</div>
+      <span class="status auto">XCTest · 累计预扣</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">年终奖单独计税</div>
+      <div class="rel-body">3 万年终奖按月换算，税额 900、税率 3%、实发 29100。</div>
+      <span class="status auto">XCTest · 年终奖个税</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#a371f7"></span><span>P1 · 重复分组规则</span><span class="group-count">6 项</span></div>
+    <div class="group-desc">按实体业务字段分组：账单按自然日，工资忽略税额但保留 taxManual 差异，预算要求名称和金额同时一致，存款优先按银行 ID 和资产字段判重。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">账单自然日分组</div>
+      <div class="rel-body">同一天不同时刻、其余内容相同的账单归为一组，不按精确时分秒拆开。</div>
+      <span class="status auto">XCTest · 账单分组</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">工资税额变化仍同组</div>
+      <div class="rel-body">工资身份忽略税额/税率；只有税额变化时仍识别为同一组，避免漏审。</div>
+      <span class="status auto">XCTest · 工资分组</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">预算金额不同不合并</div>
+      <div class="rel-body">预算按名称 + 金额分组；同名但金额不同的预算不会被误合并。</div>
+      <span class="status auto">XCTest · 预算分组</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">存款按银行 ID 判重</div>
+      <div class="rel-body">存款优先按 bankSyncID 判断银行身份；银行改名导致名称不同时，同一银行仍能进入同一重复组。</div>
+      <span class="status auto">XCTest · 存款银行身份</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">手动个税差异不误合并</div>
+      <div class="rel-body">工资税额可忽略，但 taxManual 状态不同视为不可直接合并，避免覆盖用户手动修正的个税。</div>
+      <span class="status auto">XCTest · 个税手动状态</span>
+    </div>
+    <div class="group-h"><span class="dot-badge" style="background:#f0883e"></span><span>P1 · 数据导入与本地修复</span><span class="group-count">4 项</span></div>
+    <div class="group-desc">Excel/CSV 解析、xlsx 回环、分类乱码修复和预算周期范围，覆盖数据进入主库前的模型层逻辑。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">Excel/CSV 解析</div>
+      <div class="rel-body">账单、预算和设置 sheet 解析出正确金额与算税月份。</div>
+      <span class="status auto">XCTest · 表格解析</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">xlsx 生成回环</div>
+      <div class="rel-body">XLSXWorkbook 生成的文件经 XLSXReader 读取后，sheet 名和单元格内容保持一致。</div>
+      <span class="status auto">XCTest · xlsx 回环</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">分类乱码修复</div>
+      <div class="rel-body">含替换字符的分类名被修复或合并，不再保留损坏名称。</div>
+      <span class="status auto">XCTest · 数据修复</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">预算周期范围</div>
+      <div class="rel-body">26 日到次月 25 日的支出周期、下月收入模式和日期边界计算正确。</div>
+      <span class="status auto">XCTest · 预算边界</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#8b949e"></span><span>P1 · 同步目录与桌面导入</span><span class="group-count">1 项</span></div>
+    <div class="group-desc">同步目录旧状态文件迁移和桌面数据库导入属于存量数据入口，单独验证迁移/身份映射。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">旧状态文件迁移</div>
+      <div class="rel-body">record-state-* 迁移为隐藏状态文件，旧文件和当前状态列表保持一致。</div>
+      <span class="status auto">XCTest · 状态迁移</span>
+    </div>
+
+    <div class="group-h"><span class="dot-badge" style="background:#3fb950"></span><span>P1 · UI 自动化</span><span class="group-count">7 项</span></div>
+    <div class="group-desc">在隔离的内存数据和临时 Base 目录中启动真实 App，验证重复审核弹窗的批量合并/保留与应用关闭流程。</div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 全部合并并应用</div>
+      <div class="rel-body">启动带重复种子数据的 App，等待弹窗，点击「全部合并」和「应用」，验证弹窗关闭。</div>
+      <span class="status auto">XCUITest · 合并流程</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 全部保留并应用</div>
+      <div class="rel-body">同一隔离启动流程选择「保留全部」并应用，验证审批弹窗关闭且不阻塞主界面。</div>
+      <span class="status auto">XCUITest · 保留流程</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 新增账单主流程</div>
+      <div class="rel-body">从底部新增入口打开记账页，输入金额并保存，验证“已添加账单”提示。</div>
+      <span class="status auto">XCUITest · 记账主流程</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 账单状态跨 Tab 保留</div>
+      <div class="rel-body">切到上月并应用支出筛选，切到资产页再返回，月份、筛选和账单页面状态保持。</div>
+      <span class="status auto">XCUITest · 页面状态</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 新增存款主流程</div>
+      <div class="rel-body">从资产页打开新增存款，输入本金并保存，验证“已添加存款”提示与银行默认关联。</div>
+      <span class="status auto">XCUITest · 存款主流程</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 新增自定义银行</div>
+      <div class="rel-body">从资产页打开银行管理，进入新增银行页输入名称并保存，验证“已添加银行”提示。</div>
+      <span class="status auto">XCUITest · 银行编辑</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · Excel 导入预览与合并</div>
+      <div class="rel-body">从设置的数据页加载隔离 xlsx fixture，验证“导入 Excel？”预览、点击“合并导入”以及账单 1 条导入结果。</div>
+      <span class="status auto">XCUITest · Excel 导入</span>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>当前测试边界</b>：保存失败路径尚未通过内存 context 注入错误；重复审核、记账、存款、银行编辑器和 Excel 预览导入已有 XCUITest 覆盖，保存失败仍未自动化。当前 41 个用例覆盖已确认的主要回归点。
+  </div>
+</div>
+
+<div class="card">
+  <div class="kv">
+    <div>代码来源</div><div class="mono">Record-iOS/Models/Models.swift</div>
+    <div>同步导出</div><div class="mono">Record-iOS/Features/Settings/SyncFolderService.swift</div>
+    <div>合并逻辑</div><div class="mono">Record-iOS/Features/Settings/SyncV2Merge.swift</div>
+    <div>辅助数据</div><div class="mono">Record-iOS/Features/Pending/*.swift</div>
+    <div>协议文档</div><div class="mono">docs/mobile-backup-sync-protocol.md</div>
+  </div>
+</div>
+</div>
+
+<script>
+function show(i) {
+  document.querySelectorAll('.tabs button').forEach(function (b, idx) {
+    b.classList.toggle('active', idx === i);
+  });
+  document.querySelectorAll('.panel').forEach(function (p, idx) {
+    p.classList.toggle('active', idx === i);
+  });
+}
+</script>
+</body>
+</html>

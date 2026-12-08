@@ -171,6 +171,7 @@ struct LedgerView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("ledger.monthPicker")
 
             Spacer()
 
@@ -194,6 +195,7 @@ struct LedgerView: View {
                             }
                         }
                 }
+                .accessibilityIdentifier("ledger.filter")
                 Button {
                     AppRouter.shared.requestBillImport()
                 } label: {
@@ -329,43 +331,73 @@ private struct DayGroup: Identifiable {
     var id: Date { day }
 }
 
+private struct MonthPickerSummary: Identifiable {
+    let month: Date
+    let income: Double
+    let expense: Double
+    let hasRecords: Bool
+
+    var id: Date { month }
+}
+
 private struct MonthPickerSheet: View {
-    let records: [RecordItem]
     @Binding var selection: Date
     @Environment(\.dismiss) private var dismiss
+    private let summaries: [MonthPickerSummary]
 
-    private var months: [Date] {
+    init(records: [RecordItem], selection: Binding<Date>) {
+        _selection = selection
+        var buckets: [Date: (income: Double, expense: Double, hasRecords: Bool)] = [:]
+        for record in records {
+            let month = record.date.startOfMonth
+            var bucket = buckets[month] ?? (0, 0, false)
+            bucket.hasRecords = true
+            if record.type == .income {
+                bucket.income += record.amount
+            } else {
+                bucket.expense += record.amount
+            }
+            buckets[month] = bucket
+        }
         let current = Date().startOfMonth
-        return (0..<30).map { current.addingMonths(-$0) }
+        let selected = selection.wrappedValue.startOfMonth
+        if buckets[current] == nil { buckets[current] = (0, 0, false) }
+        if buckets[selected] == nil { buckets[selected] = (0, 0, false) }
+        summaries = buckets.keys.sorted(by: >).map { month in
+            let bucket = buckets[month] ?? (0, 0, false)
+            return MonthPickerSummary(
+                month: month,
+                income: bucket.income,
+                expense: bucket.expense,
+                hasRecords: bucket.hasRecords
+            )
+        }
     }
 
     var body: some View {
         NavigationStack {
-            List(months, id: \.self) { month in
-                let items = records.filter { $0.date.isSameMonth(as: month) }
-                let income = items.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
-                let expense = items.filter { $0.type == .expense }.reduce(0) { $0 + $1.amount }
+            List(summaries) { summary in
                 Button {
-                    selection = month
+                    selection = summary.month
                     dismiss()
                 } label: {
                     HStack {
-                        Text(DateText.monthTitle(month))
+                        Text(DateText.monthTitle(summary.month))
                             .foregroundStyle(Theme.text)
                         Spacer()
-                        if items.isEmpty {
+                        if !summary.hasRecords {
                             Text("—")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.text3)
                         } else {
-                            Text("+\(Money.string(income))")
+                            Text("+\(Money.string(summary.income))")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.income)
-                            Text("-\(Money.string(expense))")
+                            Text("-\(Money.string(summary.expense))")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.expense)
                         }
-                        if Calendar.current.isDate(selection, equalTo: month, toGranularity: .month) {
+                        if Calendar.current.isDate(selection, equalTo: summary.month, toGranularity: .month) {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(Theme.brand)
@@ -373,6 +405,7 @@ private struct MonthPickerSheet: View {
                     }
                     .monospacedDigit()
                 }
+                .accessibilityIdentifier("ledger.month.\(Int(summary.month.timeIntervalSince1970))")
             }
             .navigationTitle(L10n.Ledger.monthPicker)
             .navigationBarTitleDisplayMode(.inline)

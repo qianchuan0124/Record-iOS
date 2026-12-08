@@ -129,7 +129,17 @@ enum SyncV2Merge {
     nonisolated(unsafe) private(set) static var hasStagedMerge = false
     private static let basePrefix = "record-sync-base-v2-"
 
+    #if DEBUG
+    nonisolated(unsafe) static var testBaseDirectory: URL?
+    #endif
+
     private static var supportDirectory: URL {
+        #if DEBUG
+        if let testBaseDirectory {
+            try? FileManager.default.createDirectory(at: testBaseDirectory, withIntermediateDirectories: true)
+            return testBaseDirectory
+        }
+        #endif
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -211,11 +221,11 @@ enum SyncV2Merge {
         var remote = try decoder.decode(SyncSnapshot.Payload.self, from: data)
         guard (remote.schemaVersion ?? 0) >= 2 else { throw SyncError.notMergeable }
         var warnings: [String] = []
+        assignMissingBankIDs(&remote)
         disambiguateDuplicateIds(&remote, warnings: &warnings)
 
         let localData = try SyncSnapshot.makeData(context: context)
         let local = try decoder.decode(SyncSnapshot.Payload.self, from: localData)
-        pairLegacyRecords(remote: &remote, local: local, warnings: &warnings)
         let base: SyncSnapshot.Payload? = {
             let url = baseURL(for: remote.deviceID)
             guard let data = try? Data(contentsOf: url) else { return nil }
@@ -257,6 +267,7 @@ enum SyncV2Merge {
         try applyCategoryRenames(categoryRenames, context: context)
         try mergeBanks(remote: remote, base: base, context: context, localTombstones: localTombstoneMap, report: &report)
         try mergeDeposits(remote: remote, base: base, context: context, localTombstones: localTombstoneMap, report: &report)
+        refreshDepositBankNames(context: context)
         try mergePayroll(remote: remote, base: base, context: context, localTombstones: localTombstoneMap, report: &report)
         try mergeBudgets(remote: remote, base: base, context: context, localTombstones: localTombstoneMap, report: &report)
         mergeSettings(local: local, remote: remote, base: base, report: &report)
@@ -374,6 +385,16 @@ enum SyncV2Merge {
         try baseData.write(to: baseURL(for: remote.deviceID), options: .atomic)
     }
 
+    private static func assignMissingBankIDs(_ payload: inout SyncSnapshot.Payload) {
+        guard var banks = payload.customBanks else { return }
+        for index in banks.indices where banks[index].syncID == nil && banks[index].deletedAt == nil {
+            let name = banks[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { continue }
+            banks[index].syncID = SyncStableID.bank(name: name)
+        }
+        payload.customBanks = banks
+    }
+
     // 旧版本用"字段哈希"派生 syncID，同一天两笔完全相同的消费会算出同一个 ID；
     // 以前直接 throw 会让整份快照都合不进来。这里按出现顺序重新分配稳定后缀 ID。
     private static func disambiguateDuplicateIds(
@@ -403,88 +424,6 @@ enum SyncV2Merge {
         dedupe(&payload.salaries, type: "salary", id: { $0.syncID }, setId: { $0.syncID = $1 })
         dedupe(&payload.bonuses, type: "bonus", id: { $0.syncID }, setId: { $0.syncID = $1 })
         dedupe(&payload.budgets, type: "budget", id: { $0.syncID }, setId: { $0.syncID = $1 })
-    }
-
-    // 稳定 ID（旧版派生）的版本位为 5；新记录是随机 UUID v4。
-    private static func isStableUuid(_ uuid: UUID) -> Bool {
-        (uuid.uuid.6 & 0xF0) == 0x50
-    }
-
-    private static func recordContentKey(
-        date: Date,
-        amount: Double,
-        typeRaw: String,
-        category: String,
-        subCategory: String,
-        remark: String,
-        countInBudget: Bool
-    ) -> String {
-        let seconds = Int(date.timeIntervalSince1970.rounded())
-        let cents = Int((amount * 100).rounded())
-        return "\(seconds)|\(cents)|\(typeRaw)|\(category)|\(subCategory)|\(remark)|\(countInBudget ? 1 : 0)"
-    }
-
-    // 只针对"旧版按字段派生 ID"的记录：同一个 ID 在快照里出现多次时，按内容找一条未被占用的本地旧记录配对，
-    // 避免合并时多插入一笔（新记录用随机 UUID，不会走到这里）。
-    private static func pairLegacyRecords(
-        remote: inout SyncSnapshot.Payload,
-        local: SyncSnapshot.Payload,
-        warnings: inout [String]
-    ) {
-        guard !remote.records.isEmpty, !local.records.isEmpty else { return }
-        let localIDs = Set(local.records.compactMap(\.syncID))
-        var remoteIDs = Set(remote.records.compactMap(\.syncID))
-        for tombstone in remote.tombstones ?? [] where tombstone.type == "record" {
-            remoteIDs.insert(tombstone.syncID)
-        }
-        var claimed = Set<UUID>()
-        var candidates: [String: [UUID]] = [:]
-        for item in local.records {
-            guard let id = item.syncID, isStableUuid(id) else { continue }
-            let key = recordContentKey(
-                date: item.date,
-                amount: item.amount,
-                typeRaw: item.typeRaw,
-                category: item.category,
-                subCategory: item.subCategory,
-                remark: item.remark,
-                countInBudget: item.countInBudget
-            )
-            candidates[key, default: []].append(id)
-        }
-        var occurrence: [UUID: Int] = [:]
-        for index in remote.records.indices {
-            guard let id = remote.records[index].syncID else { continue }
-            let count = (occurrence[id] ?? 0) + 1
-            occurrence[id] = count
-            if remote.records[index].deletedAt != nil { continue }
-            if localIDs.contains(id) && !claimed.contains(id) {
-                claimed.insert(id)
-                continue
-            }
-            guard isStableUuid(id) else { continue }
-            let item = remote.records[index]
-            let key = recordContentKey(
-                date: item.date,
-                amount: item.amount,
-                typeRaw: item.typeRaw,
-                category: item.category,
-                subCategory: item.subCategory,
-                remark: item.remark,
-                countInBudget: item.countInBudget
-            )
-            guard var list = candidates[key] else { continue }
-            while !list.isEmpty {
-                let candidate = list.removeFirst()
-                if !claimed.contains(candidate) && !remoteIDs.contains(candidate) {
-                    claimed.insert(candidate)
-                    remote.records[index].syncID = candidate
-                    candidates[key] = list
-                    warnings.append("record: 快照项 \(id.uuidString) 与本地 \(candidate.uuidString) 内容相同，按同一条合并")
-                    break
-                }
-            }
-        }
     }
 
     private static func mergeRecords(
@@ -892,6 +831,7 @@ enum SyncV2Merge {
             guard let item = payload.deposits.first(where: { $0.syncID == id }) else { return [:] }
             return [
                 "bankName": item.bankName,
+                "bankSyncID": item.bankSyncID?.uuidString ?? "",
                 "amount": String(item.amount),
                 "startDate": isoString(item.startDate),
                 "years": String(item.years),
@@ -1201,13 +1141,6 @@ enum SyncV2Merge {
                     local.updatedAt = merged.updatedAt
                     local.originPlatform = local.originPlatform ?? merged.originPlatform
                 }
-            } else if !remoteName.isEmpty, let existing = local.first(where: { $0.name == item.name }) {
-                existing.syncID = id
-                existing.icon = item.icon
-                existing.colorHex = item.colorHex
-                existing.order = item.order
-                existing.updatedAt = maxDate(existing.updatedAt, item.updatedAt)
-                existing.originPlatform = existing.originPlatform ?? item.originPlatform
             } else {
                 context.insert(Bank(
                     name: item.name,
@@ -1243,24 +1176,43 @@ enum SyncV2Merge {
             let label = "存款 \(localByID[id]?.bankName ?? item.bankName)"
             if let local = localByID[id] {
                 let remoteBankName = item.bankName.trimmingCharacters(in: .whitespacesAndNewlines)
-                let bankName = remoteBankName.isEmpty
-                    ? local.bankName
-                    : merge(local.bankName, item.bankName, baseByID[id]?.bankName, target: .deposit(id, field: "bankName"), label: label, field: "银行", value: { .text($0) }, report: &report)
+                let bankName: String
+                if remoteBankName.isEmpty {
+                    bankName = local.bankName
+                } else {
+                    bankName = merge(local.bankName, item.bankName, baseByID[id]?.bankName, target: .deposit(id, field: "bankName"), label: label, field: "银行", value: { .text($0) }, report: &report)
+                }
+                let bankSyncID = mergeBankSyncID(
+                    local.bankSyncID,
+                    item.bankSyncID,
+                    baseByID[id]?.bankSyncID,
+                    target: .deposit(id, field: "bankSyncID"),
+                    label: label,
+                    report: &report
+                )
+                let mergedAmount: Double = merge(local.amount, item.amount, baseByID[id]?.amount, target: .deposit(id, field: "amount"), label: label, field: "本金", value: { .number($0) }, report: &report)
+                let mergedStartDate = merge(local.startDate, item.startDate, baseByID[id]?.startDate, target: .deposit(id, field: "startDate"), label: label, field: "起存日", value: { .date($0) }, report: &report)
+                let mergedYears = merge(local.years, item.years, baseByID[id]?.years, target: .deposit(id, field: "years"), label: label, field: "存期", value: { .number($0) }, report: &report, blank: { $0 == 0 })
+                let mergedRate = merge(local.rate, item.rate, baseByID[id]?.rate, target: .deposit(id, field: "rate"), label: label, field: "利率", value: { .number($0) }, report: &report, blank: { $0 == 0 })
+                let mergedInterest = merge(local.interest, item.interest, baseByID[id]?.interest, target: .deposit(id, field: "interest"), label: label, field: "利息", value: { .number($0) }, report: &report)
+                let mergedOrder = merge(local.order, item.order, baseByID[id]?.order, target: .deposit(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report, blank: { $0 == 0 })
                 let merged = SyncSnapshot.DepositDTO(
                     syncID: id,
+                    bankSyncID: bankSyncID,
                     updatedAt: maxDate(local.updatedAt, item.updatedAt),
                     deletedAt: nil,
                     originPlatform: local.originPlatform ?? item.originPlatform,
                     bankName: bankName,
-                    amount: merge(local.amount, item.amount, baseByID[id]?.amount, target: .deposit(id, field: "amount"), label: label, field: "本金", value: { .number($0) }, report: &report),
-                    startDate: merge(local.startDate, item.startDate, baseByID[id]?.startDate, target: .deposit(id, field: "startDate"), label: label, field: "起存日", value: { .date($0) }, report: &report),
-                    years: merge(local.years, item.years, baseByID[id]?.years, target: .deposit(id, field: "years"), label: label, field: "存期", value: { .number($0) }, report: &report, blank: { $0 == 0 }),
-                    rate: merge(local.rate, item.rate, baseByID[id]?.rate, target: .deposit(id, field: "rate"), label: label, field: "利率", value: { .number($0) }, report: &report, blank: { $0 == 0 }),
-                    interest: merge(local.interest, item.interest, baseByID[id]?.interest, target: .deposit(id, field: "interest"), label: label, field: "利息", value: { .number($0) }, report: &report),
-                    order: merge(local.order, item.order, baseByID[id]?.order, target: .deposit(id, field: "order"), label: label, field: "排序", value: { .integer($0) }, report: &report, blank: { $0 == 0 })
+                    amount: mergedAmount,
+                    startDate: mergedStartDate,
+                    years: mergedYears,
+                    rate: mergedRate,
+                    interest: mergedInterest,
+                    order: mergedOrder
                 )
                 if depositDiffers(local, from: merged) {
                     local.bankName = merged.bankName
+                    local.bankSyncID = merged.bankSyncID
                     local.amount = merged.amount
                     local.startDate = merged.startDate
                     local.years = merged.years
@@ -1276,6 +1228,7 @@ enum SyncV2Merge {
             } else {
                 context.insert(DepositRecord(
                     bankName: item.bankName,
+                    bankSyncID: item.bankSyncID,
                     amount: item.amount,
                     startDate: item.startDate,
                     years: item.years,
@@ -1669,7 +1622,17 @@ enum SyncV2Merge {
                     continue
                 }
                 switch (field, conflict.remote) {
-                case ("name", .text(let value)): bank.name = value
+                case ("name", .text(let value)):
+                    let oldName = bank.name
+                    bank.name = value
+                    if oldName != value, let bankID = bank.syncID {
+                        updateDepositBankReferences(
+                            bankID: bankID,
+                            oldName: oldName,
+                            newName: value,
+                            context: context
+                        )
+                    }
                 case ("icon", .text(let value)): bank.icon = value
                 case ("colorHex", .text(let value)): bank.colorHex = value
                 case ("order", .integer(let value)): bank.order = value
@@ -1690,6 +1653,13 @@ enum SyncV2Merge {
                 }
                 switch (field, conflict.remote) {
                 case ("bankName", .text(let value)): deposit.bankName = value
+                case ("bankSyncID", .text(let value)):
+                    if let bankID = UUID(uuidString: value) {
+                        deposit.bankSyncID = bankID
+                        if let bank = banksByID[bankID] {
+                            deposit.bankName = bank.name
+                        }
+                    }
                 case ("amount", .number(let value)): deposit.amount = value
                 case ("startDate", .date(let value)): deposit.startDate = value
                 case ("years", .number(let value)): deposit.years = value
@@ -1820,6 +1790,7 @@ enum SyncV2Merge {
 
     private static func depositDiffers(_ local: DepositRecord, from remote: SyncSnapshot.DepositDTO) -> Bool {
         local.bankName != remote.bankName ||
+            local.bankSyncID != remote.bankSyncID ||
             local.amount != remote.amount ||
             local.startDate != remote.startDate ||
             local.years != remote.years ||
@@ -1848,6 +1819,71 @@ enum SyncV2Merge {
 
     private static func budgetDiffers(_ local: BudgetItem, from remote: SyncSnapshot.BudgetDTO) -> Bool {
         local.name != remote.name || local.amount != remote.amount
+    }
+
+    private static func mergeBankSyncID(
+        _ local: UUID?,
+        _ remote: UUID?,
+        _ base: UUID?,
+        target: SyncConflictTarget,
+        label: String,
+        report: inout SyncMergeReport
+    ) -> UUID? {
+        if local == remote { return local }
+        guard let remote else { return local }
+        guard let local else { return remote }
+        if let base {
+            if local == base { return remote }
+            if remote == base { return local }
+        }
+        report.conflicts.append(SyncConflict(
+            target: target,
+            label: label,
+            field: "银行ID",
+            local: .text(local.uuidString),
+            remote: .text(remote.uuidString)
+        ))
+        return local
+    }
+
+    private static func refreshDepositBankNames(context: ModelContext) {
+        let banks = (try? context.fetch(FetchDescriptor<Bank>())) ?? []
+        let namesByID = Dictionary(
+            banks.compactMap { bank in bank.syncID.map { ($0, bank.name) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let idsByName = Dictionary(
+            banks.compactMap { bank in bank.syncID.map { (bank.name, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let deposits = (try? context.fetch(FetchDescriptor<DepositRecord>())) ?? []
+        for deposit in deposits where deposit.deletedAt == nil {
+            if let id = deposit.bankSyncID, let name = namesByID[id] {
+                if deposit.bankName != name {
+                    deposit.bankName = name
+                    deposit.updatedAt = .now
+                }
+            } else if deposit.bankSyncID == nil, let id = idsByName[deposit.bankName] {
+                deposit.bankSyncID = id
+                deposit.updatedAt = .now
+            }
+        }
+    }
+
+    private static func updateDepositBankReferences(
+        bankID: UUID,
+        oldName: String,
+        newName: String,
+        context: ModelContext
+    ) {
+        guard oldName != newName else { return }
+        let deposits = (try? context.fetch(FetchDescriptor<DepositRecord>())) ?? []
+        for deposit in deposits where deposit.deletedAt == nil &&
+            (deposit.bankSyncID == bankID || (deposit.bankSyncID == nil && deposit.bankName == oldName)) {
+            deposit.bankName = newName
+            deposit.bankSyncID = bankID
+            deposit.updatedAt = .now
+        }
     }
 
     private static func merge<T: Equatable>(

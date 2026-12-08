@@ -220,9 +220,10 @@ struct AnalysisView: View {
     }
 
     private var overviewMonthOptions: [OverviewMonthOption] {
-        [.all] + (0..<24).map { offset in
-            .month(Date().startOfMonth.addingMonths(-offset))
-        }
+        var values = Set(records.map { $0.date.startOfMonth })
+        values.insert(Date().startOfMonth)
+        values.insert(month.startOfMonth)
+        return [.all] + values.sorted(by: >).map { .month($0) }
     }
 
     private var overviewMonthSelection: Binding<OverviewMonthOption> {

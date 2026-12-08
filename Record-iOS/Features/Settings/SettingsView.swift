@@ -328,6 +328,7 @@ struct SettingsView: View {
             try context.save()
             SyncTombstoneStore.clear()
             SyncV2Merge.resetBase()
+            SalaryDuplicateReviewCenter.shared.resetReviewedIDs()
 
             CategorySeed.seedIfNeeded(context, existing: [])
             BankSeed.seedIfNeeded(context, existing: [])
@@ -1256,6 +1257,10 @@ private struct SyncSettingsView: View {
             do {
                 _ = try SyncV2Merge.applyPlan(choices, report: report, context: context)
                 conflictReport = nil
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(300))
+                    SalaryDuplicateReviewCenter.shared.scan(context: context)
+                }
                 backups = SyncFolderService.listBackups()
                 notice = SyncNotice(title: L10n.Sync.conflictResolved, message: mergeSummary(report, includeConflicts: false))
             } catch {
@@ -1391,6 +1396,7 @@ private struct DataHandleView: View {
     @State private var showImport = false
     @State private var importSummary = ""
     @State private var importFailures: [String] = []
+    @State private var didHandleTestImport = false
 
     var body: some View {
         ScrollView {
@@ -1551,6 +1557,24 @@ private struct DataHandleView: View {
         }
         #if DEBUG
         .onAppear {
+            guard !didHandleTestImport else { return }
+            didHandleTestImport = true
+
+            if CommandLine.arguments.contains("-testExcelFixture") {
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("record-ui-import.xlsx")
+                let rows: [[XLSXCell]] = [
+                    [.text("日期"), .text("类型"), .text("分类"), .text("子分类"), .text("金额"), .text("备注"), .text("计入预算")],
+                    [.text("2026-12-08"), .text("支出"), .text("餐饮"), .text("三餐"), .number(12.34), .text("UI 导入"), .text("是")]
+                ]
+                let data = XLSXWorkbook.make(sheets: [XLSXSheet(name: "账单", rows: rows)])
+                try? data.write(to: url)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    importFile(url)
+                }
+                return
+            }
+
             guard let index = CommandLine.arguments.firstIndex(of: "-excelImportPath"),
                   CommandLine.arguments.indices.contains(index + 1) else { return }
             let url = URL(fileURLWithPath: CommandLine.arguments[index + 1])
@@ -1815,21 +1839,7 @@ private struct DataHandleView: View {
                 ))
             }
 
-            var depositOrder = mode == .merge ? (deposits.map(\.order).max() ?? -1) : -1
-            for item in payload.deposits {
-                depositOrder += 1
-                context.insert(DepositRecord(
-                    bankName: item.bankName,
-                    amount: item.amount,
-                    startDate: item.startDate,
-                    years: item.years,
-                    rate: item.rate,
-                    interest: item.interest,
-                    order: depositOrder
-                ))
-            }
-
-            var bankByName: [String: Bank] = mode == .merge
+            var bankByName: [String: Bank] = mode == .merge || !payload.presentSheets.contains("银行")
                 ? Dictionary(banks.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
                 : [:]
             for item in payload.banks {
@@ -1850,6 +1860,21 @@ private struct DataHandleView: View {
                     context.insert(bank)
                     bankByName[item.name] = bank
                 }
+            }
+
+            var depositOrder = mode == .merge ? (deposits.map(\.order).max() ?? -1) : -1
+            for item in payload.deposits {
+                depositOrder += 1
+                context.insert(DepositRecord(
+                    bankName: item.bankName,
+                    bankSyncID: bankByName[item.bankName]?.syncID,
+                    amount: item.amount,
+                    startDate: item.startDate,
+                    years: item.years,
+                    rate: item.rate,
+                    interest: item.interest,
+                    order: depositOrder
+                ))
             }
 
             var categoryByKey: [String: CategoryItem] = mode == .merge
@@ -1890,8 +1915,10 @@ private struct DataHandleView: View {
                    salaries: importedSalaries,
                    mode: PayrollPreferences.load().salaryTaxMonthMode
                ) > 0 {
-                try? context.save()
+                try context.save()
             }
+            SalaryDuplicateReviewCenter.shared.resetReviewedIDs()
+            SalaryDuplicateReviewCenter.shared.scan(context: context)
 
             var summary = L10n.Data.excelImportResult(
                 payload.records.count,
