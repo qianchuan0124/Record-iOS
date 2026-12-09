@@ -80,7 +80,7 @@ final class SceneRecognitionRecordStore {
     static let shared = SceneRecognitionRecordStore()
 
     private static let filename = "scene-recognition-records.json"
-    private static let cloudFilename = "record-scene-records.json"
+    nonisolated private static let cloudFilename = "record-scene-records.json"
     private static let mediaDirectoryName = "scene-recognition-media"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -97,6 +97,8 @@ final class SceneRecognitionRecordStore {
     private(set) var records: [SceneRecognitionRecord] = []
     private var tombstones: [UUID: Date] = [:]
     private var processedMarkers: [UUID: Date] = [:]
+    @ObservationIgnored private var isSyncingCloud = false
+    private var revision = 0
 
     var unprocessedBillCount: Int {
         records
@@ -147,6 +149,7 @@ final class SceneRecognitionRecordStore {
             records.remove(at: index)
             records.insert(updated, at: 0)
             trim()
+            revision += 1
             persist()
             return updated
         }
@@ -181,6 +184,7 @@ final class SceneRecognitionRecordStore {
         )
         records.insert(record, at: 0)
         trim()
+        revision += 1
         persist()
         return record
     }
@@ -191,6 +195,7 @@ final class SceneRecognitionRecordStore {
         records[index].processedAt = now
         records[index].updatedAt = now
         processedMarkers[recordID] = now
+        revision += 1
         persist()
     }
 
@@ -200,6 +205,7 @@ final class SceneRecognitionRecordStore {
         records[index].lastAIBills = bills
         records[index].lastAIUpdatedAt = Date()
         records[index].updatedAt = Date()
+        revision += 1
         persist()
     }
 
@@ -216,6 +222,7 @@ final class SceneRecognitionRecordStore {
         records[index].profileName = profileName
         if let profile { records[index].profile = profile }
         records[index].updatedAt = Date()
+        revision += 1
         persist()
     }
 
@@ -230,6 +237,7 @@ final class SceneRecognitionRecordStore {
         processedMarkers.removeValue(forKey: record.id)
         records.removeAll { $0.id == record.id }
         removeMedia(named: record.mediaFilename)
+        revision += 1
         persist()
     }
 
@@ -273,12 +281,23 @@ final class SceneRecognitionRecordStore {
         try? data.write(to: url, options: .atomic)
     }
 
-    func syncWithCloud() {
-        guard let remote = readCloud() else {
-            writeCloud()
+    func syncWithCloud() async {
+        guard !isSyncingCloud else { return }
+        isSyncingCloud = true
+        defer { isSyncingCloud = false }
+        let local = currentFile
+        let localRevision = revision
+
+        let merged = await Task.detached(priority: .utility) {
+            Self.syncCloudFile(local: local)
+        }.value
+        guard revision == localRevision else { return }
+        guard let merged else {
+            if let data = CloudJSON.encode(Self.cloudPayload(from: local)) {
+                CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+            }
             return
         }
-        let merged = merge(local: currentFile, remote: remote)
         let mergedIDs = Set(merged.records.map(\.id))
         for record in records where !mergedIDs.contains(record.id) {
             removeMedia(named: record.mediaFilename)
@@ -286,8 +305,29 @@ final class SceneRecognitionRecordStore {
         records = merged.records
         tombstones = Dictionary(uniqueKeysWithValues: merged.tombstones.map { ($0.id, $0.deletedAt) })
         processedMarkers = Dictionary(uniqueKeysWithValues: (merged.processed ?? []).map { ($0.id, $0.processedAt) })
+        revision += 1
         persistLocal()
-        writeCloud()
+        if let data = CloudJSON.encode(Self.cloudPayload(from: merged)) {
+            CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+        }
+    }
+
+    nonisolated private static func syncCloudFile(local: SceneRecognitionRecordFile) -> SceneRecognitionRecordFile? {
+        guard let remoteData = CloudFileIO.read(filename: cloudFilename) else {
+            return nil
+        }
+        guard let remote = CloudJSON.decode(SceneRecognitionRecordFile.self, from: remoteData) else {
+            return nil
+        }
+        return merge(local: local, remote: remote)
+    }
+
+    nonisolated private static func cloudPayload(from file: SceneRecognitionRecordFile) -> SceneRecognitionRecordFile {
+        SceneRecognitionRecordFile(
+            records: file.records.filter { $0.processedAt == nil },
+            tombstones: file.tombstones,
+            processed: file.processed
+        )
     }
 
     private var currentFile: SceneRecognitionRecordFile {
@@ -310,7 +350,7 @@ final class SceneRecognitionRecordStore {
         )
     }
 
-    private func merge(
+    nonisolated private static func merge(
         local: SceneRecognitionRecordFile,
         remote: SceneRecognitionRecordFile
     ) -> SceneRecognitionRecordFile {
@@ -434,10 +474,7 @@ final class SceneRecognitionRecordStore {
     }
 
     private func writeCloud() {
-        guard let data = try? Self.encoder.encode(cloudFile),
-              let url = cloudURL else { return }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? Self.encoder.encode(cloudFile) else { return }
+        CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
     }
 }

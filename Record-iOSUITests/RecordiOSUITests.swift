@@ -122,6 +122,63 @@ final class RecordiOSUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["支出"].firstMatch.waitForExistence(timeout: 3))
     }
 
+    func testAnalysisAndAssetsKeepSubpageAndYearAcrossTabs() {
+        launch(["-seedDemo"])
+
+        let analysisTab = app.buttons["tab.analysis"].firstMatch
+        XCTAssertTrue(analysisTab.waitForExistence(timeout: 8))
+        analysisTab.tap()
+
+        let currentYear = Calendar.current.component(.year, from: Date())
+        let previousYear = currentYear - 1
+        let previousYearLabel = "\(previousYear)年"
+
+        let yearly = app.buttons["年度"].firstMatch
+        XCTAssertTrue(yearly.waitForExistence(timeout: 8), "分析页年度入口未出现")
+        yearly.tap()
+        XCTAssertTrue(yearly.isSelected)
+        XCTAssertTrue(app.staticTexts["近5年收支"].waitForExistence(timeout: 3))
+
+        let analysisYear = app.buttons["analysis.yearPicker"].firstMatch
+        XCTAssertTrue(analysisYear.waitForExistence(timeout: 3), "分析页年份按钮未出现")
+        analysisYear.tap()
+        let analysisWheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(analysisWheel.waitForExistence(timeout: 3), "分析页年份选择器未出现")
+        analysisWheel.adjust(toPickerWheelValue: previousYearLabel)
+        app.buttons["完成"].tap()
+        let selectedAnalysisYear = app.buttons["analysis.yearPicker"].firstMatch
+        XCTAssertTrue(selectedAnalysisYear.waitForExistence(timeout: 3))
+        XCTAssertEqual(selectedAnalysisYear.label, "\(previousYear)")
+
+        app.buttons["tab.assets"].tap()
+        let salary = app.buttons["工资"].firstMatch
+        XCTAssertTrue(salary.waitForExistence(timeout: 5), "资产页薪酬入口未出现")
+        salary.tap()
+        XCTAssertTrue(salary.isSelected)
+        XCTAssertTrue(app.staticTexts["薪酬记录"].waitForExistence(timeout: 3))
+
+        let assetsYear = app.buttons["assets.payrollYearPicker"].firstMatch
+        XCTAssertTrue(assetsYear.waitForExistence(timeout: 3), "资产页年份按钮未出现")
+        assetsYear.tap()
+        let assetsWheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(assetsWheel.waitForExistence(timeout: 3), "资产页年份选择器未出现")
+        assetsWheel.adjust(toPickerWheelValue: previousYearLabel)
+        app.buttons["完成"].tap()
+        let selectedAssetsYear = app.buttons["assets.payrollYearPicker"].firstMatch
+        XCTAssertTrue(selectedAssetsYear.waitForExistence(timeout: 3))
+        XCTAssertEqual(selectedAssetsYear.label, previousYearLabel)
+
+        app.buttons["tab.analysis"].tap()
+        XCTAssertTrue(yearly.isSelected)
+        XCTAssertTrue(app.staticTexts["近5年收支"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["analysis.yearPicker"].firstMatch.label, "\(previousYear)")
+
+        app.buttons["tab.assets"].tap()
+        XCTAssertTrue(salary.isSelected)
+        XCTAssertTrue(app.staticTexts["薪酬记录"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["assets.payrollYearPicker"].firstMatch.label, previousYearLabel)
+    }
+
     func testDepositEditorCanAddDeposit() {
         launch(["-tab", "assets", "-openDepositEditor"])
 

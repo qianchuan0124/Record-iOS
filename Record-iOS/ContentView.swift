@@ -49,6 +49,7 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var appRouter
     @State private var sceneRecords = SceneRecognitionRecordStore.shared
     @State private var tab: AppTab = .ledger
+    @State private var mountedTabs: Set<AppTab> = [.ledger]
     @State private var showEditor = false
     @State private var showMediaPicker = false
     @State private var selectedMediaItems: [PhotosPickerItem] = []
@@ -72,17 +73,26 @@ struct ContentView: View {
                 .accessibilityHidden(tab != .ledger)
                 .zIndex(tab == .ledger ? 1 : 0)
 
-            if tab != .ledger {
-                Group {
-                    switch tab {
-                    case .analysis: AnalysisView()
-                    case .assets: AssetsView()
-                    case .settings: SettingsView()
-                    case .ledger: EmptyView()
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .zIndex(2)
+            if mountedTabs.contains(.analysis) || tab == .analysis {
+                AnalysisView()
+                    .opacity(tab == .analysis ? 1 : 0)
+                    .allowsHitTesting(tab == .analysis)
+                    .accessibilityHidden(tab != .analysis)
+                    .zIndex(tab == .analysis ? 1 : 0)
+            }
+
+            if mountedTabs.contains(.assets) || tab == .assets {
+                AssetsView()
+                    .opacity(tab == .assets ? 1 : 0)
+                    .allowsHitTesting(tab == .assets)
+                    .accessibilityHidden(tab != .assets)
+                    .zIndex(tab == .assets ? 1 : 0)
+            }
+
+            if tab == .settings {
+                SettingsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .zIndex(2)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -109,6 +119,9 @@ struct ContentView: View {
         .overlay { ToastHost() }
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .preferredColorScheme(preferredScheme)
+        .onChange(of: tab) { _, newTab in
+            mountedTabs.insert(newTab)
+        }
         .sheet(isPresented: $showEditor) {
             RecordEditorView()
         }
@@ -390,7 +403,7 @@ struct ContentView: View {
         sceneRecordsSyncTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled, !AppEnvironment.isUITesting else { return }
-            sceneRecords.syncWithCloud()
+            await sceneRecords.syncWithCloud()
             notifyNewPendingIfNeeded()
         }
     }
@@ -420,9 +433,10 @@ struct ContentView: View {
     private func presentSceneReviewRequest() {
         guard let requestedID = appRouter.sceneReviewRequest else { return }
         appRouter.consumeSceneReviewRequest()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
             defer { appRouter.suppressPendingNotice = false }
-            sceneRecords.syncWithCloud()
+            await sceneRecords.syncWithCloud()
             let record = sceneRecords.records.first(where: { $0.id == requestedID })
                 ?? sceneRecords.records.first
             guard let record else { return }

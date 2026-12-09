@@ -420,6 +420,7 @@ struct AnalysisView: View {
             .overlay { Capsule().stroke(Theme.border, lineWidth: 1) }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("analysis.yearPicker")
     }
 
     private func yearlySummary(income: Double, expense: Double, balance: Double) -> some View {

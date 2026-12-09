@@ -604,6 +604,7 @@ struct AssetsView: View {
                     .overlay { Capsule().stroke(Theme.border, lineWidth: 1) }
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("assets.payrollYearPicker")
             }
             .padding(.horizontal, 2)
 

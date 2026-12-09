@@ -8,7 +8,7 @@ final class PendingBillStore {
     static let shared = PendingBillStore()
 
     private static let localFilename = "pending-bills.json"
-    private static let cloudFilename = "record-pending-bills.json"
+    nonisolated private static let cloudFilename = "record-pending-bills.json"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -24,6 +24,7 @@ final class PendingBillStore {
     private(set) var items: [PendingBill] = []
     private(set) var isAnalyzing = false
     private var tombstones: [UUID: Date] = [:]
+    @ObservationIgnored private var isSyncingCloud = false
 
     var count: Int { items.count }
     var hasPending: Bool { !items.isEmpty }
@@ -46,7 +47,7 @@ final class PendingBillStore {
         let logger = Logger(subsystem: "com.chuanqianpersonalteam.RecordiOS", category: "PendingBillStore")
         guard !newItems.isEmpty else { return }
         let learned = CategoryLearningStore.shared.apply(to: newItems)
-        items = deduplicate(items + learned)
+        items = Self.deduplicate(items + learned)
         persist()
         logger.notice("added total=\(self.items.count) local=\(self.localURL.path, privacy: .public)")
     }
@@ -107,24 +108,38 @@ final class PendingBillStore {
     }
 
     func syncWithCloud() {
-        guard let remote = readCloud() else {
-            writeCloud()
-            return
-        }
-
+        guard !isSyncingCloud else { return }
+        isSyncingCloud = true
         let local = currentFile
-        let merged = merge(local: local, remote: remote)
-        guard merged != local else {
-            if merged != remote {
-                apply(merged)
-                writeCloud()
-            }
-            return
-        }
 
-        apply(merged)
-        persistLocal()
-        writeCloud()
+        Task { @MainActor in
+            defer { isSyncingCloud = false }
+            let merged = await Task.detached(priority: .utility) {
+                Self.syncCloudFile(local: local)
+            }.value
+            guard currentFile == local else { return }
+            guard let merged else {
+                if let data = CloudJSON.encode(local) {
+                    CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+                }
+                return
+            }
+            apply(merged)
+            persistLocal()
+            if let data = CloudJSON.encode(merged) {
+                CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+            }
+        }
+    }
+
+    nonisolated private static func syncCloudFile(local: PendingBillFile) -> PendingBillFile? {
+        guard let remoteData = CloudFileIO.read(filename: cloudFilename) else {
+            return nil
+        }
+        guard let remote = CloudJSON.decode(PendingBillFile.self, from: remoteData) else {
+            return nil
+        }
+        return merge(local: local, remote: remote)
     }
 
     private var currentFile: PendingBillFile {
@@ -137,11 +152,11 @@ final class PendingBillStore {
     }
 
     private func apply(_ file: PendingBillFile) {
-        items = deduplicate(file.items)
+        items = Self.deduplicate(file.items)
         tombstones = Dictionary(uniqueKeysWithValues: file.tombstones.map { ($0.id, $0.deletedAt) })
     }
 
-    private func deduplicate(_ items: [PendingBill]) -> [PendingBill] {
+    nonisolated private static func deduplicate(_ items: [PendingBill]) -> [PendingBill] {
         var byFingerprint: [String: PendingBill] = [:]
         for item in items {
             if let existing = byFingerprint[item.fingerprint], existing.updatedAt >= item.updatedAt {
@@ -152,7 +167,7 @@ final class PendingBillStore {
         return byFingerprint.values.sorted { $0.date > $1.date }
     }
 
-    private func merge(local: PendingBillFile, remote: PendingBillFile) -> PendingBillFile {
+    nonisolated private static func merge(local: PendingBillFile, remote: PendingBillFile) -> PendingBillFile {
         var itemByID: [UUID: PendingBill] = [:]
         for item in local.items + remote.items {
             if let existing = itemByID[item.id], existing.updatedAt >= item.updatedAt {
@@ -181,7 +196,7 @@ final class PendingBillStore {
             .sorted { $0.deletedAt > $1.deletedAt }
 
         return PendingBillFile(
-            items: deduplicate(Array(itemByID.values)),
+            items: Self.deduplicate(Array(itemByID.values)),
             tombstones: tombstones
         )
     }
@@ -227,11 +242,8 @@ final class PendingBillStore {
     }
 
     private func writeCloud() {
-        guard let data = try? Self.encoder.encode(currentFile),
-              let url = cloudURL else { return }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? Self.encoder.encode(currentFile) else { return }
+        CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
     }
 
     private var cloudURL: URL? {

@@ -25,7 +25,7 @@ final class CategoryLearningStore {
     static let shared = CategoryLearningStore()
 
     private static let localFilename = "merchant-categories.json"
-    private static let cloudFilename = "record-merchant-categories.json"
+    nonisolated private static let cloudFilename = "record-merchant-categories.json"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -39,6 +39,7 @@ final class CategoryLearningStore {
     }()
 
     private var rules: [String: LearnedCategoryRule] = [:]
+    @ObservationIgnored private var isSyncingCloud = false
 
     init() {
         loadLocal()
@@ -76,16 +77,38 @@ final class CategoryLearningStore {
     }
 
     func syncWithCloud() {
-        guard let remote = readCloud() else {
-            writeCloud()
-            return
-        }
-
+        guard !isSyncingCloud else { return }
+        isSyncingCloud = true
         let local = currentFile
-        let merged = merge(local: local, remote: remote)
-        applyFile(merged)
-        persistLocal()
-        writeCloud()
+
+        Task { @MainActor in
+            defer { isSyncingCloud = false }
+            let merged = await Task.detached(priority: .utility) {
+                Self.syncCloudFile(local: local)
+            }.value
+            guard currentFile == local else { return }
+            guard let merged else {
+                if let data = CloudJSON.encode(local) {
+                    CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+                }
+                return
+            }
+            applyFile(merged)
+            persistLocal()
+            if let data = CloudJSON.encode(merged) {
+                CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+            }
+        }
+    }
+
+    nonisolated private static func syncCloudFile(local: LearnedCategoryFile) -> LearnedCategoryFile? {
+        guard let remoteData = CloudFileIO.read(filename: cloudFilename) else {
+            return nil
+        }
+        guard let remote = CloudJSON.decode(LearnedCategoryFile.self, from: remoteData) else {
+            return nil
+        }
+        return merge(local: local, remote: remote)
     }
 
     private var currentFile: LearnedCategoryFile {
@@ -96,7 +119,7 @@ final class CategoryLearningStore {
         rules = Dictionary(uniqueKeysWithValues: file.rules.map { ($0.merchantKey, $0) })
     }
 
-    private func merge(local: LearnedCategoryFile, remote: LearnedCategoryFile) -> LearnedCategoryFile {
+    nonisolated private static func merge(local: LearnedCategoryFile, remote: LearnedCategoryFile) -> LearnedCategoryFile {
         var merged: [String: LearnedCategoryRule] = [:]
         for rule in local.rules + remote.rules {
             guard let existing = merged[rule.merchantKey] else {
@@ -152,11 +175,8 @@ final class CategoryLearningStore {
     }
 
     private func writeCloud() {
-        guard let data = try? Self.encoder.encode(currentFile),
-              let url = cloudURL else { return }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? Self.encoder.encode(currentFile) else { return }
+        CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
     }
 
     private static func normalizedKey(_ remark: String) -> String? {

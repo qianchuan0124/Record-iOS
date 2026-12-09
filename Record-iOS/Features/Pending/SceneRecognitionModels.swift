@@ -122,7 +122,7 @@ final class SceneProfileStore {
     static let shared = SceneProfileStore()
 
     private static let filename = "scene-profiles.json"
-    private static let cloudFilename = "record-scene-profiles.json"
+    nonisolated private static let cloudFilename = "record-scene-profiles.json"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -137,6 +137,7 @@ final class SceneProfileStore {
 
     private(set) var profiles: [SceneRecognitionProfile] = []
     private var tombstones: [UUID: Date] = [:]
+    @ObservationIgnored private var isSyncingCloud = false
 
     init() {
         load()
@@ -169,26 +170,52 @@ final class SceneProfileStore {
 
     func replaceUserProfiles(_ items: [SceneRecognitionProfile]) {
         let publicProfiles = profiles.filter { $0.source == "remote" }
-        profiles = deduplicate(items + publicProfiles)
+        profiles = Self.deduplicate(items + publicProfiles)
         tombstones = [:]
         persistLocal()
         writeCloud()
     }
 
     func syncWithCloud() {
-        guard let remote = readCloud() else {
-            writeCloud()
-            return
-        }
+        guard !isSyncingCloud else { return }
+        isSyncingCloud = true
         let local = currentFile
-        let merged = merge(local: local, remote: remote)
-        guard merged != local else {
-            if merged != remote { writeCloud() }
-            return
+
+        Task { @MainActor in
+            defer { isSyncingCloud = false }
+            let merged = await Task.detached(priority: .utility) {
+                Self.syncCloudFile(local: local)
+            }.value
+            guard currentFile == local else { return }
+            guard let merged else {
+                if let data = CloudJSON.encode(Self.cloudPayload(from: local)) {
+                    CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+                }
+                return
+            }
+            apply(merged)
+            persistLocal()
+            if let data = CloudJSON.encode(Self.cloudPayload(from: merged)) {
+                CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+            }
         }
-        apply(merged)
-        persistLocal()
-        writeCloud()
+    }
+
+    nonisolated private static func syncCloudFile(local: SceneProfileFile) -> SceneProfileFile? {
+        guard let remoteData = CloudFileIO.read(filename: cloudFilename) else {
+            return nil
+        }
+        guard let remote = CloudJSON.decode(SceneProfileFile.self, from: remoteData) else {
+            return nil
+        }
+        return merge(local: local, remote: remote)
+    }
+
+    nonisolated private static func cloudPayload(from file: SceneProfileFile) -> SceneProfileFile {
+        SceneProfileFile(
+            profiles: file.profiles.filter { $0.source != "remote" },
+            tombstones: file.tombstones
+        )
     }
 
     func replaceRemoteProfiles(_ remote: [SceneRecognitionProfile]) {
@@ -200,7 +227,7 @@ final class SceneProfileStore {
             guard let current = existingRemote[incoming.id] else { return incoming }
             return (current.version ?? 1) > (incoming.version ?? 1) ? current : incoming
         }
-        profiles = deduplicate(localProfiles + mergedRemote)
+        profiles = Self.deduplicate(localProfiles + mergedRemote)
         persistLocal()
         writeCloud()
     }
@@ -238,11 +265,11 @@ final class SceneProfileStore {
 
     private func apply(_ file: SceneProfileFile) {
         let publicProfiles = profiles.filter { $0.source == "remote" }
-        profiles = deduplicate(file.profiles + publicProfiles)
+        profiles = Self.deduplicate(file.profiles + publicProfiles)
         tombstones = Dictionary(uniqueKeysWithValues: file.tombstones.map { ($0.id, $0.deletedAt) })
     }
 
-    private func deduplicate(_ items: [SceneRecognitionProfile]) -> [SceneRecognitionProfile] {
+    nonisolated private static func deduplicate(_ items: [SceneRecognitionProfile]) -> [SceneRecognitionProfile] {
         var byID: [UUID: SceneRecognitionProfile] = [:]
         for item in items {
             if let existing = byID[item.id], existing.updatedAt >= item.updatedAt {
@@ -253,7 +280,7 @@ final class SceneProfileStore {
         return byID.values.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    private func merge(local: SceneProfileFile, remote: SceneProfileFile) -> SceneProfileFile {
+    nonisolated private static func merge(local: SceneProfileFile, remote: SceneProfileFile) -> SceneProfileFile {
         var byID: [UUID: SceneRecognitionProfile] = [:]
         for item in local.profiles + remote.profiles {
             if let existing = byID[item.id], existing.updatedAt >= item.updatedAt {
@@ -278,7 +305,7 @@ final class SceneProfileStore {
             .map { SceneProfileTombstone(id: $0.key, deletedAt: $0.value) }
             .sorted { $0.deletedAt > $1.deletedAt }
         return SceneProfileFile(
-            profiles: deduplicate(Array(byID.values)),
+            profiles: Self.deduplicate(Array(byID.values)),
             tombstones: tombstones
         )
     }
@@ -297,10 +324,10 @@ final class SceneProfileStore {
     private func load() {
         guard let data = try? Data(contentsOf: url) else { return }
         if let file = try? Self.decoder.decode(SceneProfileFile.self, from: data) {
-            profiles = deduplicate(file.profiles)
+            profiles = Self.deduplicate(file.profiles)
             tombstones = Dictionary(uniqueKeysWithValues: file.tombstones.map { ($0.id, $0.deletedAt) })
         } else if let saved = try? Self.decoder.decode([SceneRecognitionProfile].self, from: data) {
-            profiles = deduplicate(saved)
+            profiles = Self.deduplicate(saved)
         }
     }
 
@@ -331,10 +358,7 @@ final class SceneProfileStore {
     }
 
     private func writeCloud() {
-        guard let data = try? Self.encoder.encode(currentFile),
-              let url = cloudURL else { return }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? Self.encoder.encode(currentFile) else { return }
+        CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
     }
 }

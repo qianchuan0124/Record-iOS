@@ -18,6 +18,49 @@ struct SyncDataCounts: Equatable {
     }
 }
 
+nonisolated enum CloudJSON {
+    static func encode<T: Encodable>(_ value: T) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(value)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(type, from: data)
+    }
+}
+
+nonisolated enum CloudFileWriter {
+    private static let queue = DispatchQueue(label: "record.cloud.file.writer")
+
+    static func enqueue(_ data: Data, filename: String) {
+        queue.async {
+            CloudFileIO.write(data, filename: filename)
+        }
+    }
+}
+
+nonisolated enum CloudFileIO {
+    static func read(filename: String) -> Data? {
+        guard let folder = SyncFolderService.resolveFolder() else { return nil }
+        let url = folder.appendingPathComponent(filename)
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        return try? Data(contentsOf: url)
+    }
+
+    static func write(_ data: Data, filename: String) {
+        guard let folder = SyncFolderService.resolveFolder() else { return }
+        let url = folder.appendingPathComponent(filename)
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        try? data.write(to: url, options: .atomic)
+    }
+}
+
 struct SyncBackupInfo: Identifiable {
     let url: URL
     let createdAt: Date
@@ -55,8 +98,9 @@ struct SyncBackupInfo: Identifiable {
 }
 
 enum SyncFolderService {
-    static let folderBookmarkKey = "record.sync.folderBookmark"
-    static let folderNameKey = "record.sync.folderName"
+    nonisolated private static let folderLock = NSRecursiveLock()
+    nonisolated static let folderBookmarkKey = "record.sync.folderBookmark"
+    nonisolated static let folderNameKey = "record.sync.folderName"
     static let autoBackupKey = "record.sync.autoBackup"
     static let lastBackupAtKey = "record.sync.lastBackupAt"
     static let lastBackupTextKey = "record.sync.lastBackupText"
@@ -65,21 +109,21 @@ enum SyncFolderService {
     private static let statePrefix = ".record-state-"
     private static let legacyStatePrefix = "record-state-"
 
-    private static var bookmarkFileURL: URL {
+    nonisolated private static var bookmarkFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent("record-sync-folder.bookmark")
     }
 
-    private static func loadBookmark() -> Data? {
+    nonisolated private static func loadBookmark() -> Data? {
         if let data = try? Data(contentsOf: bookmarkFileURL) { return data }
         return UserDefaults.standard.data(forKey: folderBookmarkKey)
     }
 
-    private static var heldFolder: URL?
-    private static var holdingAccess = false
+    nonisolated(unsafe) private static var heldFolder: URL?
+    nonisolated(unsafe) private static var holdingAccess = false
 
-    private static func releaseHeldFolder() {
+    nonisolated private static func releaseHeldFolder() {
         if holdingAccess {
             heldFolder?.stopAccessingSecurityScopedResource()
         }
@@ -87,27 +131,33 @@ enum SyncFolderService {
         holdingAccess = false
     }
 
-    private static func storeBookmark(_ data: Data) {
+    nonisolated private static func storeBookmark(_ data: Data) {
         try? FileManager.default.createDirectory(at: bookmarkFileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: bookmarkFileURL, options: .atomic)
         UserDefaults.standard.set(data, forKey: folderBookmarkKey)
     }
 
-    static func saveFolder(_ url: URL) throws {
+    nonisolated static func saveFolder(_ url: URL) throws {
+        folderLock.lock()
+        defer { folderLock.unlock() }
         let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
         releaseHeldFolder()
         storeBookmark(data)
         UserDefaults.standard.set(url.lastPathComponent, forKey: folderNameKey)
     }
 
-    static func clearFolder() {
+    nonisolated static func clearFolder() {
+        folderLock.lock()
+        defer { folderLock.unlock() }
         releaseHeldFolder()
         try? FileManager.default.removeItem(at: bookmarkFileURL)
         UserDefaults.standard.removeObject(forKey: folderBookmarkKey)
         UserDefaults.standard.removeObject(forKey: folderNameKey)
     }
 
-    static func resolveFolder() -> URL? {
+    nonisolated static func resolveFolder() -> URL? {
+        folderLock.lock()
+        defer { folderLock.unlock() }
         if let heldFolder { return heldFolder }
         guard let data = loadBookmark() else { return nil }
         var stale = false
@@ -158,6 +208,7 @@ enum SyncFolderService {
     }
 
     @discardableResult
+    @MainActor
     static func writeBackup(context: ModelContext) throws -> URL {
         guard let folder = resolveFolder() else {
             throw SyncError.noFolder
@@ -428,6 +479,7 @@ enum SyncFolderService {
         SalaryDuplicateReviewCenter.shared.scan(context: context)
     }
 
+    @MainActor
     static func backupBeforeSync(context: ModelContext) throws {
         do {
             _ = try writeBackup(context: context)
@@ -438,6 +490,7 @@ enum SyncFolderService {
         }
     }
 
+    @MainActor
     static func autoBackupIfNeeded(context: ModelContext) {
         guard !AppEnvironment.isUITesting else { return }
         guard UserDefaults.standard.bool(forKey: autoBackupKey) else { return }

@@ -34,7 +34,7 @@ final class SceneProfileSampleStore {
     static let shared = SceneProfileSampleStore()
 
     private static let filename = "scene-profile-samples.json"
-    private static let cloudFilename = "record-scene-profile-samples.json"
+    nonisolated private static let cloudFilename = "record-scene-profile-samples.json"
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -48,6 +48,8 @@ final class SceneProfileSampleStore {
     }()
 
     private var samples: [String: SceneStoredSample] = [:]
+    private var isSyncingCloud = false
+    private var revision = 0
 
     init() {
         load()
@@ -64,11 +66,13 @@ final class SceneProfileSampleStore {
             fallbackDate: fallbackDate,
             updatedAt: Date()
         )
+        revision += 1
         persist()
     }
 
     func delete(profileID: UUID) {
         samples.removeValue(forKey: profileID.uuidString)
+        revision += 1
         persist()
     }
 
@@ -78,16 +82,46 @@ final class SceneProfileSampleStore {
 
     func replace(_ value: [String: SceneStoredSample]) {
         samples = value
+        revision += 1
         persistLocal()
         writeCloud()
     }
 
     func syncWithCloud() {
-        guard let remote = readCloud() else {
-            writeCloud()
-            return
+        guard !isSyncingCloud else { return }
+        isSyncingCloud = true
+        let local = samples
+        let localRevision = revision
+
+        Task { @MainActor in
+            defer { isSyncingCloud = false }
+            let merged = await Task.detached(priority: .utility) {
+                Self.syncCloudFile(local: local)
+            }.value
+            guard revision == localRevision else { return }
+            guard let merged else {
+                if let data = CloudJSON.encode(local) {
+                    CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+                }
+                return
+            }
+            samples = merged
+            revision += 1
+            persistLocal()
+            if let data = CloudJSON.encode(merged) {
+                CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
+            }
         }
-        var merged = samples
+    }
+
+    nonisolated private static func syncCloudFile(local: [String: SceneStoredSample]) -> [String: SceneStoredSample]? {
+        guard let remoteData = CloudFileIO.read(filename: cloudFilename) else {
+            return nil
+        }
+        guard let remote = CloudJSON.decode([String: SceneStoredSample].self, from: remoteData) else {
+            return nil
+        }
+        var merged = local
         for (key, value) in remote {
             guard let existing = merged[key] else {
                 merged[key] = value
@@ -99,9 +133,7 @@ final class SceneProfileSampleStore {
                 merged[key] = value
             }
         }
-        samples = merged
-        persistLocal()
-        writeCloud()
+        return merged
     }
 
     private var url: URL {
@@ -145,10 +177,7 @@ final class SceneProfileSampleStore {
     }
 
     private func writeCloud() {
-        guard let data = try? Self.encoder.encode(samples),
-              let url = cloudURL else { return }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        try? data.write(to: url, options: .atomic)
+        guard let data = try? Self.encoder.encode(samples) else { return }
+        CloudFileWriter.enqueue(data, filename: Self.cloudFilename)
     }
 }
