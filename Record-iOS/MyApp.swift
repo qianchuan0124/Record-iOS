@@ -2,6 +2,21 @@ import SwiftUI
 import SwiftData
 
 @MainActor
+enum AppLaunchTiming {
+    private static var start: CFAbsoluteTime = 0
+    private(set) static var elapsedMilliseconds: Double?
+
+    static func begin() {
+        start = CFAbsoluteTimeGetCurrent()
+    }
+
+    static func markFirstFrame() {
+        guard elapsedMilliseconds == nil, start > 0 else { return }
+        elapsedMilliseconds = (CFAbsoluteTimeGetCurrent() - start) * 1000
+    }
+}
+
+@MainActor
 enum AppEnvironment {
     static let toast = ToastCenter()
 
@@ -15,6 +30,10 @@ enum AppEnvironment {
         UserDefaults.standard.removeObject(forKey: "record.duplicateReview.seeded.v1")
         UserDefaults.standard.removeObject(forKey: "record.sync.autoMerge")
         UserDefaults.standard.removeObject(forKey: SyncFolderService.autoBackupKey)
+        if ProcessInfo.processInfo.arguments.contains("-useLocalFolder"),
+           let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? SyncFolderService.saveFolder(url)
+        }
     }
 
     static let container: ModelContainer = {

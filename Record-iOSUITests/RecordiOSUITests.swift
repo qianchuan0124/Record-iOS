@@ -241,4 +241,70 @@ final class RecordiOSUITests: XCTestCase {
         )
     }
 
+    func testSyncBackupKeepsVersionPickerOpen() {
+        launch(["-tab", "settings", "-openSync", "-useLocalFolder", "-openSyncPicker"])
+
+        let picker = app.navigationBars["选择要同步到的版本"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "同步版本选择页未出现")
+
+        let backup = app.buttons["备份本机数据到云端"].firstMatch
+        XCTAssertTrue(backup.waitForExistence(timeout: 5), "版本选择页备份按钮未出现")
+        backup.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["备份完成"].waitForExistence(timeout: 8),
+            "备份完成后未出现 Toast 提示"
+        )
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "备份完成后不应退出版本选择页")
+        XCTAssertTrue(
+            app.buttons["备份本机数据到云端"].firstMatch.waitForExistence(timeout: 8),
+            "备份完成后版本选择页应仍可操作"
+        )
+    }
+
+    func testLaunchPerformanceUnderTwoSeconds() {
+        launch(["-performanceProbe"])
+        waitForLaunchMeasurement()
+
+        let launch = app.staticTexts["perf.launch"]
+        let milliseconds = try! XCTUnwrap(parseMilliseconds(launch.label))
+        print("PERF launch \(milliseconds)ms")
+        XCTAssertGreaterThan(milliseconds, 0, "启动计时无效")
+        XCTAssertLessThan(milliseconds, 2_000, "启动耗时超过 2 秒")
+    }
+
+    func testFirstTabSwitchUnderTwentyMilliseconds() {
+        launch(["-performanceProbe"])
+        waitForLaunchMeasurement()
+
+        for tab in ["analysis", "assets", "settings"] {
+            let button = app.buttons["tab.\(tab)"].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 8), "\(tab) Tab 未出现")
+            button.tap()
+
+            let probe = app.staticTexts["perf.tab"]
+            let predicate = NSPredicate(format: "label BEGINSWITH %@", tab)
+            let expectation = XCTNSPredicateExpectation(predicate: predicate, object: probe)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
+            let milliseconds = try! XCTUnwrap(parseMilliseconds(probe.label))
+            print("PERF tab \(tab) \(milliseconds)ms")
+            XCTAssertGreaterThan(milliseconds, 0, "\(tab) 切换计时无效")
+            XCTAssertLessThan(milliseconds, 20, "\(tab) 首次切换超过 20ms")
+        }
+    }
+
+    private func waitForLaunchMeasurement() {
+        let launch = app.staticTexts["perf.launch"]
+        XCTAssertTrue(launch.waitForExistence(timeout: 10), "启动耗时探针未出现")
+        let measured = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label ENDSWITH 'ms'"),
+            object: launch
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [measured], timeout: 10), .completed, "启动计时未完成")
+    }
+
+    private func parseMilliseconds(_ label: String) -> Double? {
+        Double(label.replacingOccurrences(of: "ms", with: "").split(separator: " ").last.map(String.init) ?? "")
+    }
+
 }

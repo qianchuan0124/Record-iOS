@@ -1,3 +1,5 @@
+import Foundation
+import os
 import PhotosUI
 import SwiftUI
 import SwiftData
@@ -31,6 +33,35 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+private let tabSwitchLogger = Logger(
+    subsystem: "com.chuanqianpersonalteam.RecordiOS",
+    category: "TabSwitch"
+)
+
+private enum TabSwitchTiming {
+    private static var startedAt: CFAbsoluteTime = 0
+    private static var target: AppTab?
+
+    static func tap(_ tab: AppTab) {
+        startedAt = CFAbsoluteTimeGetCurrent()
+        target = tab
+        tabSwitchLogger.notice("tap \(tab.rawValue, privacy: .public)")
+    }
+
+    @discardableResult
+    static func changed(_ tab: AppTab) -> Double? {
+        guard target == tab else { return nil }
+        let elapsed = (CFAbsoluteTimeGetCurrent() - startedAt) * 1000
+        tabSwitchLogger.notice("changed \(tab.rawValue, privacy: .public) \(String(format: "%.1f", elapsed), privacy: .public)ms")
+        target = nil
+        return elapsed
+    }
+
+    static func appeared(_ tab: AppTab) {
+        tabSwitchLogger.notice("appeared \(tab.rawValue, privacy: .public)")
+    }
+}
+
 private struct PendingScenePresentation: Identifiable {
     let id = UUID()
     let recordID: UUID?
@@ -49,7 +80,11 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var appRouter
     @State private var sceneRecords = SceneRecognitionRecordStore.shared
     @State private var tab: AppTab = .ledger
-    @State private var mountedTabs: Set<AppTab> = [.ledger]
+    @State private var mountedTabs: Set<AppTab> = Set(AppTab.allCases)
+    @State private var isPrewarmingTabs = true
+    @State private var launchMilliseconds: Double?
+    @State private var lastTabSwitchTab: String = ""
+    @State private var lastTabSwitchMilliseconds: Double = 0
     @State private var showEditor = false
     @State private var showMediaPicker = false
     @State private var selectedMediaItems: [PhotosPickerItem] = []
@@ -68,6 +103,7 @@ struct ContentView: View {
         @Bindable var bindableReview = salaryReview
         return ZStack {
             LedgerView()
+                .onAppear { TabSwitchTiming.appeared(.ledger) }
                 .opacity(tab == .ledger ? 1 : 0)
                 .allowsHitTesting(tab == .ledger)
                 .accessibilityHidden(tab != .ledger)
@@ -75,7 +111,7 @@ struct ContentView: View {
 
             if mountedTabs.contains(.analysis) || tab == .analysis {
                 AnalysisView()
-                    .opacity(tab == .analysis ? 1 : 0)
+                    .onAppear { TabSwitchTiming.appeared(.analysis) }
                     .allowsHitTesting(tab == .analysis)
                     .accessibilityHidden(tab != .analysis)
                     .zIndex(tab == .analysis ? 1 : 0)
@@ -83,16 +119,20 @@ struct ContentView: View {
 
             if mountedTabs.contains(.assets) || tab == .assets {
                 AssetsView()
+                    .onAppear { TabSwitchTiming.appeared(.assets) }
                     .opacity(tab == .assets ? 1 : 0)
                     .allowsHitTesting(tab == .assets)
                     .accessibilityHidden(tab != .assets)
                     .zIndex(tab == .assets ? 1 : 0)
             }
 
-            if tab == .settings {
+            if mountedTabs.contains(.settings) || tab == .settings {
                 SettingsView()
+                    .onAppear { TabSwitchTiming.appeared(.settings) }
+                    .allowsHitTesting(tab == .settings)
+                    .accessibilityHidden(tab != .settings)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .zIndex(2)
+                    .zIndex(tab == .settings ? 1 : 0)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -117,10 +157,42 @@ struct ContentView: View {
             }
         }
         .overlay { ToastHost() }
+        .overlay {
+            if isPrewarmingTabs {
+                ZStack {
+                    Theme.background.ignoresSafeArea()
+                    ProgressView()
+                        .tint(Theme.brand)
+                }
+                .zIndex(100)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            #if DEBUG
+            if CommandLine.arguments.contains("-performanceProbe") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(launchMilliseconds.map { String(format: "%.1fms", $0) } ?? "measuring")
+                        .accessibilityIdentifier("perf.launch")
+                    Text("\(lastTabSwitchTab) \(String(format: "%.1fms", lastTabSwitchMilliseconds))")
+                        .accessibilityIdentifier("perf.tab")
+                }
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white)
+                .padding(5)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.trailing, 8)
+                .padding(.top, 4)
+            }
+            #endif
+        }
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .preferredColorScheme(preferredScheme)
         .onChange(of: tab) { _, newTab in
             mountedTabs.insert(newTab)
+            if let milliseconds = TabSwitchTiming.changed(newTab) {
+                lastTabSwitchTab = newTab.rawValue
+                lastTabSwitchMilliseconds = milliseconds
+            }
         }
         .sheet(isPresented: $showEditor) {
             RecordEditorView()
@@ -252,6 +324,9 @@ struct ContentView: View {
                 presentImportRequest()
                 presentSceneReviewRequest()
             }
+        }
+        .task {
+            await prewarmTabs()
         }
         .task {
             checkPendingAfterForeground()
@@ -519,6 +594,34 @@ struct ContentView: View {
         presentScene(recordID: sources.first?.id)
     }
 
+    private func prewarmTabs() async {
+        let shouldPrewarm = !AppEnvironment.isUITesting
+            || CommandLine.arguments.contains("-performanceProbe")
+        guard shouldPrewarm, !CommandLine.arguments.contains("-tab") else {
+            finishPrewarm()
+            return
+        }
+
+        for tab in [AppTab.analysis, .assets] {
+            self.tab = tab
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        self.tab = .settings
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(300))
+        self.tab = .ledger
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(80))
+        finishPrewarm()
+    }
+
+    private func finishPrewarm() {
+        isPrewarmingTabs = false
+        AppLaunchTiming.markFirstFrame()
+        launchMilliseconds = AppLaunchTiming.elapsedMilliseconds
+    }
+
     private func presentScene(recordID: UUID?) {
         pendingScenePresentation = PendingScenePresentation(recordID: recordID)
     }
@@ -560,6 +663,7 @@ private struct CustomTabBar: View {
 
     private func tabButton(_ item: AppTab) -> some View {
         Button {
+            TabSwitchTiming.tap(item)
             selection = item
         } label: {
             VStack(spacing: 3) {

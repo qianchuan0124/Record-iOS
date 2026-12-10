@@ -458,7 +458,7 @@
 "sync_recent_backups" = "最近备份";
 "sync_backup_now" = "立即备份到文件夹";
 "sync_backup" = "备份";
-"sync_backup_hint" = "每次生成一个快照文件，文件夹内保留最近 5 份；应用回到前台且距上次备份超过 5 分钟时自动备份。";
+"sync_backup_hint" = "每次备份都会生成一份独立快照，文件夹中只保留最近 5 份；App 回到前台时，如果距离上次备份超过 5 分钟，会自动备份一次。";
 "sync_restore" = "从文件夹恢复";
 "sync_restore_section" = "恢复";
 "sync_restore_warning" = "恢复会用所选快照覆盖本机全部数据，支持 iOS 快照与桌面版 .db，请先做一次备份。";

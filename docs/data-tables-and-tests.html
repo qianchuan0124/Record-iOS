@@ -534,13 +534,13 @@
 
 <div class="panel" id="p5">
   <h2>单元测试</h2>
-  <p class="sub">按业务模块重要程度排序；当前 34 个 XCTest 单元用例 + 8 个 XCUITest，共 42 个全部自动化；最近全量验证 2026-12-09 16:35。</p>
-  <p class="muted">时间标签为用例最近提交/验证时间；2026-12-09 标签对应当前跨 Tab 状态修复新增的 UI 用例。</p>
+  <p class="sub">按业务模块重要程度排序；当前 34 个 XCTest 单元用例 + 11 个 XCUITest，共 45 个自动化用例；全量 45/45 通过（2026-12-10 21:17）；启动/Tab 性能与跨 Tab/备份回归均包含在全量中。</p>
+  <p class="muted">时间标签为用例最近提交/验证时间；2026-12-09 对应跨 Tab 状态修复，2026-12-10 对应启动预热与性能回归用例。</p>
 
   <div class="stat-row">
-    <div class="stat"><b>42</b><span>总用例</span></div>
+    <div class="stat"><b>45</b><span>总用例</span></div>
     <div class="stat"><b>34</b><span>XCTest 单元</span></div>
-    <div class="stat"><b>8</b><span>XCUITest</span></div>
+    <div class="stat"><b>11</b><span>XCUITest</span></div>
     <div class="stat"><b>0</b><span>失败用例</span></div>
   </div>
 
@@ -985,8 +985,8 @@ xcodebuild test \
       <span class="test-time">2026-12-08 21:49</span>
     </div>
 
-    <div class="group-h"><span class="dot-badge" style="background:#3fb950"></span><span>P1 · UI 自动化</span><span class="group-count">8 项</span></div>
-    <div class="group-desc">在隔离的内存数据和临时 Base 目录中启动真实 App，验证重复审核、主流程和跨 Tab 页面状态；UI 用例依赖 DEBUG 启动参数和中文标签。</div>
+    <div class="group-h"><span class="dot-badge" style="background:#3fb950"></span><span>P1 · UI 自动化</span><span class="group-count">11 项</span></div>
+    <div class="group-desc">在隔离的内存数据和临时 Base 目录中启动真实 App，验证重复审核、主流程、跨 Tab 页面状态和启动/Tab 切换性能；UI 用例依赖 DEBUG 启动参数和中文标签。</div>
 
     <div class="rel-card issue-card">
       <div class="rel-title">UI · 全部合并并应用</div>
@@ -1084,14 +1084,50 @@ xcodebuild test \
       <span class="test-time">2026-12-08 21:49</span>
     </div>
 
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 同步备份保持当前页</div>
+      <div class="rel-body">在「选择要同步到的版本」页点击「备份本机数据到云端」，备份完成后仍停留在当前页，不自动退出。</div>
+      <div class="case-detail">
+        <p><b>用例</b>：<code>testSyncBackupKeepsVersionPickerOpen()</code></p>
+        <p><b>遇到场景</b>：设置页打开 iCloud 同步，进入版本选择页并点击备份本机数据。</p>
+        <p><b>要解决的问题</b>：备份完成后版本选择页仍存在且备份按钮恢复可用；用户不需要重新进入同步页面。</p>
+      </div>
+      <span class="status auto">XCUITest · 同步备份</span>
+      <span class="test-time">2026-12-10 21:17</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 启动耗时不超过 2 秒</div>
+      <div class="rel-body">带 <code>-performanceProbe</code> 冷启动，读取 DEBUG 探针 <code>perf.launch</code>，断言启动耗时小于 2000ms。</div>
+      <div class="case-detail">
+        <p><b>用例</b>：<code>testLaunchPerformanceUnderTwoSeconds()</code></p>
+        <p><b>遇到场景</b>：启动时预热全部 Tab，首帧完成后读取启动计时。</p>
+        <p><b>要解决的问题</b>：启动耗时超过 2 秒时测试失败，防止启动回归。</p>
+      </div>
+      <span class="status auto">XCUITest · 启动性能</span>
+      <span class="test-time">2026-12-10 21:17</span>
+    </div>
+
+    <div class="rel-card issue-card">
+      <div class="rel-title">UI · 首次 Tab 切换不超过 20ms</div>
+      <div class="rel-body">依次点击分析、资产、设置 Tab，读取 <code>perf.tab</code>，断言每个首次切换耗时小于 20ms。</div>
+      <div class="case-detail">
+        <p><b>用例</b>：<code>testFirstTabSwitchUnderTwentyMilliseconds()</code></p>
+        <p><b>遇到场景</b>：启动预热后首次进入分析、资产和设置页。</p>
+        <p><b>要解决的问题</b>：任一子 Tab 首次切换超过 20ms 时测试失败，防止页面首次渲染卡顿回归。</p>
+      </div>
+      <span class="status auto">XCUITest · Tab 性能</span>
+      <span class="test-time">2026-12-10 21:17</span>
+    </div>
+
   </div>
 
   <div class="note safe">
-    <b>最近验证</b>：2026-12-09 16:35 · XCTest 34 个单元用例 + XCUITest 8 个 UI 用例 = 42/42 通过；执行命令 <code>Scripts/run_tests.sh</code>。
+    <b>最近验证</b>：2026-12-10 21:17 · 全量 34 个 XCTest + 11 个 UI = 45/45 通过；命令 <code>Scripts/run_tests.sh</code>。
   </div>
 
   <div class="note">
-    <b>当前测试边界</b>：保存失败路径尚未通过内存 context 注入错误；重复审核、记账、存款、银行编辑器、Excel 预览导入、账单/分析/资产跨 Tab 状态已有 XCUITest 覆盖，保存失败仍未自动化。当前 42 个用例覆盖已确认的主要回归点。
+    <b>当前测试边界</b>：保存失败路径尚未通过内存 context 注入错误；重复审核、记账、存款、银行编辑器、Excel 预览导入、账单/分析/资产跨 Tab 状态已有 XCUITest 覆盖，保存失败仍未自动化。当前 45 个用例覆盖已确认的主要回归点；新增性能用例需在 CodeReview 时纳入全量验证。
   </div>
 </div>
 

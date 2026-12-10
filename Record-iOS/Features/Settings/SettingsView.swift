@@ -424,13 +424,15 @@ private struct AppearancePickerView: View {
 
 private struct SyncVersionPickerView: View {
     @Environment(\.dismiss) private var dismiss
-    let backups: [URL]
+    @Environment(ToastCenter.self) private var toast
+    @Binding var backups: [URL]
     let localRecordCount: Int
     let localCounts: SyncDataCounts
-    let onBackup: () -> Void
+    let onBackup: () async -> Bool
     let onSelect: (URL) -> Void
 
     @State private var detailInfo: SyncBackupInfo?
+    @State private var isBackingUp = false
 
     var body: some View {
         NavigationStack {
@@ -546,11 +548,15 @@ private struct SyncVersionPickerView: View {
                 Text(L10n.Sync.versionNote)
                     .font(AppFont.small)
                     .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                 Text(L10n.Sync.mergeNote)
                     .font(AppFont.small)
                     .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 32)
             }
@@ -567,6 +573,24 @@ private struct SyncVersionPickerView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .overlay {
+            if isBackingUp {
+                ZStack {
+                    Color.black.opacity(0.12).ignoresSafeArea()
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text(L10n.Sync.backingUp)
+                            .font(AppFont.secondaryMedium)
+                            .foregroundStyle(Theme.text)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .transition(.opacity)
+            }
+        }
+        .overlay { ToastHost(topInset: 12) }
         .sheet(item: $detailInfo) { info in
             SyncBackupDetailView(info: info, local: localCounts)
         }
@@ -615,17 +639,27 @@ private struct SyncVersionPickerView: View {
             }
 
             Button {
-                onBackup()
-                dismiss()
+                guard !isBackingUp else { return }
+                isBackingUp = true
+                Task {
+                    let success = await onBackup()
+                    isBackingUp = false
+                    toast.show(
+                        success ? L10n.Sync.backupSuccess : L10n.Sync.backupFailed,
+                        style: success ? .success : .error
+                    )
+                }
             } label: {
-                Text(L10n.Sync.uploadLocal)
+                Text(isBackingUp ? L10n.Sync.backingUp : L10n.Sync.uploadLocal)
                     .font(AppFont.important)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
                     .background(Theme.brandGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .opacity(isBackingUp ? 0.6 : 1)
             }
             .buttonStyle(.plain)
+            .disabled(isBackingUp)
         }
         .padding(14)
         .background(Theme.summaryGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -806,7 +840,6 @@ private struct SyncSettingsView: View {
     @State private var conflictPrompt: SyncMergeReport?
     @State private var pendingConflictDetails: SyncMergeReport?
     @State private var conflictReport: SyncMergeReport?
-    @State private var pendingBackupAfterSheet = false
     @State private var notice: SyncNotice?
     @State private var workingText = ""
     @State private var showClearFolderConfirm = false
@@ -832,6 +865,8 @@ private struct SyncSettingsView: View {
                 Text(L10n.Sync.backupHint)
                     .font(AppFont.small)
                     .foregroundStyle(Theme.text3)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 2)
 
                 VStack(spacing: 10) {
@@ -942,20 +977,17 @@ private struct SyncSettingsView: View {
             }
         }
         .sheet(isPresented: $showVersionPicker, onDismiss: {
-            if pendingBackupAfterSheet {
-                pendingBackupAfterSheet = false
-                backup()
-            } else if let url = pendingRestore, !isWorking {
+            if let url = pendingRestore, !isWorking {
                 pendingRestore = nil
                 applyVersion(url)
             }
         }) {
             SyncVersionPickerView(
-                backups: backups,
+                backups: $backups,
                 localRecordCount: records.count,
                 localCounts: localCounts,
                 onBackup: {
-                    pendingBackupAfterSheet = true
+                    await backup()
                 },
                 onSelect: { url in
                     pendingRestore = url
@@ -995,6 +1027,13 @@ private struct SyncSettingsView: View {
             alert(for: notice)
         }
         .onAppear {
+            #if DEBUG
+            if CommandLine.arguments.contains("-useLocalFolder"),
+               let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? SyncFolderService.saveFolder(url)
+                folderName = url.lastPathComponent
+            }
+            #endif
             backups = SyncFolderService.listBackups()
             #if DEBUG
             if CommandLine.arguments.contains("-seedSyncBackups") {
@@ -1005,14 +1044,8 @@ private struct SyncSettingsView: View {
                     showVersionPicker = true
                 }
             }
-            if CommandLine.arguments.contains("-useLocalFolder"),
-               let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                try? SyncFolderService.saveFolder(url)
-                folderName = url.lastPathComponent
-                backups = SyncFolderService.listBackups()
-            }
             if CommandLine.arguments.contains("-doBackup") {
-                backup()
+                Task { await backup() }
             }
             if CommandLine.arguments.contains("-doRestore"),
                let url = SyncFolderService.listBackups().first {
@@ -1156,7 +1189,6 @@ private struct SyncSettingsView: View {
         do {
             backups = try SyncFolderService.loadBackups()
             pendingRestore = nil
-            pendingBackupAfterSheet = false
             showVersionPicker = true
         } catch {
             notice = SyncNotice(
@@ -1208,21 +1240,24 @@ private struct SyncSettingsView: View {
         )
     }
 
-    private func backup() {
-        guard !isWorking else { return }
+    private func backup() async -> Bool {
+        guard !isWorking else { return false }
         workingText = L10n.Sync.backingUp
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 60_000_000)
-            do {
-                try SyncFolderService.writeBackup(context: context)
-                lastBackup = UserDefaults.standard.string(forKey: "record.sync.lastBackupText") ?? ""
-                backups = SyncFolderService.listBackups()
-                workingText = ""
-                notice = SyncNotice(title: L10n.Sync.backupSuccess, message: L10n.Sync.backupSuccessMessage)
-            } catch {
-                workingText = ""
-                notice = SyncNotice(title: L10n.Sync.backupFailed, message: backupMessage(error))
-            }
+        defer { workingText = "" }
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        do {
+            let payload = try SyncSnapshot.makePayload(context: context)
+            let deviceSuffix = SyncDeviceIdentity.current
+            let updatedBackups = try await Task.detached(priority: .utility) {
+                let data = try SyncSnapshot.encodePayload(payload)
+                _ = try SyncFolderService.writeBackupData(data, deviceSuffix: deviceSuffix)
+                return SyncFolderService.listBackups()
+            }.value
+            lastBackup = UserDefaults.standard.string(forKey: SyncFolderService.lastBackupTextKey) ?? ""
+            backups = updatedBackups
+            return true
+        } catch {
+            return false
         }
     }
 

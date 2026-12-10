@@ -102,12 +102,12 @@ enum SyncFolderService {
     nonisolated static let folderBookmarkKey = "record.sync.folderBookmark"
     nonisolated static let folderNameKey = "record.sync.folderName"
     static let autoBackupKey = "record.sync.autoBackup"
-    static let lastBackupAtKey = "record.sync.lastBackupAt"
-    static let lastBackupTextKey = "record.sync.lastBackupText"
+    nonisolated static let lastBackupAtKey = "record.sync.lastBackupAt"
+    nonisolated static let lastBackupTextKey = "record.sync.lastBackupText"
 
-    private static let prefix = "record-backup-"
-    private static let statePrefix = ".record-state-"
-    private static let legacyStatePrefix = "record-state-"
+    nonisolated private static let prefix = "record-backup-"
+    nonisolated private static let statePrefix = ".record-state-"
+    nonisolated private static let legacyStatePrefix = "record-state-"
 
     nonisolated private static var bookmarkFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -210,6 +210,11 @@ enum SyncFolderService {
     @discardableResult
     @MainActor
     static func writeBackup(context: ModelContext) throws -> URL {
+        let data = try SyncSnapshot.makeData(context: context)
+        return try writeBackupData(data, deviceSuffix: SyncDeviceIdentity.current)
+    }
+
+    nonisolated static func writeBackupData(_ data: Data, deviceSuffix: String) throws -> URL {
         guard let folder = resolveFolder() else {
             throw SyncError.noFolder
         }
@@ -217,16 +222,14 @@ enum SyncFolderService {
         let accessing = folder.startAccessingSecurityScopedResource()
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
 
-        let data = try SyncSnapshot.makeData(context: context)
         migrateLegacyStates(in: folder)
-        let stateURL = folder.appendingPathComponent("\(statePrefix)\(SyncDeviceIdentity.current).json")
+        let stateURL = folder.appendingPathComponent("\(statePrefix)\(deviceSuffix).json")
         try data.write(to: stateURL, options: .atomic)
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let stamp = formatter.string(from: Date())
-        let deviceSuffix = SyncDeviceIdentity.current
         var url = folder.appendingPathComponent("\(prefix)\(stamp)-\(deviceSuffix).json")
         var index = 1
         while FileManager.default.fileExists(atPath: url.path) {
@@ -245,7 +248,7 @@ enum SyncFolderService {
         return url
     }
 
-    static func listBackups() -> [URL] {
+    nonisolated static func listBackups() -> [URL] {
         (try? loadBackups()) ?? []
     }
 
@@ -286,7 +289,7 @@ enum SyncFolderService {
             }
     }
 
-    private static func migrateLegacyStates(in folder: URL) {
+    nonisolated private static func migrateLegacyStates(in folder: URL) {
         var coordinationError: NSError?
         NSFileCoordinator().coordinate(writingItemAt: folder, options: .forMerging, error: &coordinationError) { coordinated in
             let files = (try? FileManager.default.contentsOfDirectory(
@@ -387,7 +390,7 @@ enum SyncFolderService {
         )
     }
 
-    static func loadBackups() throws -> [URL] {
+    nonisolated static func loadBackups() throws -> [URL] {
         guard let folder = resolveFolder() else { throw SyncError.noFolder }
         let accessing = folder.startAccessingSecurityScopedResource()
         defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
@@ -500,7 +503,7 @@ enum SyncFolderService {
         _ = try? writeBackup(context: context)
     }
 
-    private static func prune(in folder: URL) {
+    nonisolated private static func prune(in folder: URL) {
         let files = (try? FileManager.default.contentsOfDirectory(
             at: folder,
             includingPropertiesForKeys: [.contentModificationDateKey],
@@ -540,7 +543,7 @@ enum SyncError: LocalizedError {
 }
 
 enum SyncSnapshot {
-    struct Payload: Codable {
+    nonisolated struct Payload: Codable, Sendable {
         var schemaVersion: Int?
         var deviceID: String?
         var platform: String?
@@ -561,7 +564,7 @@ enum SyncSnapshot {
         var tombstones: [TombstoneDTO]?
     }
 
-    struct RecordDTO: Codable {
+    nonisolated struct RecordDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -575,7 +578,7 @@ enum SyncSnapshot {
         var countInBudget: Bool
     }
 
-    struct CategoryDTO: Codable {
+    nonisolated struct CategoryDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -589,7 +592,7 @@ enum SyncSnapshot {
         var isSystem: Bool
     }
 
-    struct BankDTO: Codable {
+    nonisolated struct BankDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -600,7 +603,7 @@ enum SyncSnapshot {
         var order: Int
     }
 
-    struct DepositDTO: Codable {
+    nonisolated struct DepositDTO: Codable, Sendable {
         var syncID: UUID?
         var bankSyncID: UUID?
         var updatedAt: Date?
@@ -615,7 +618,7 @@ enum SyncSnapshot {
         var order: Int
     }
 
-    struct SalaryDTO: Codable {
+    nonisolated struct SalaryDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -630,7 +633,7 @@ enum SyncSnapshot {
         var taxManual: Bool?
     }
 
-    struct BonusDTO: Codable {
+    nonisolated struct BonusDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -641,7 +644,7 @@ enum SyncSnapshot {
         var taxRate: Double
     }
 
-    struct BudgetDTO: Codable {
+    nonisolated struct BudgetDTO: Codable, Sendable {
         var syncID: UUID?
         var updatedAt: Date?
         var deletedAt: Date?
@@ -650,26 +653,26 @@ enum SyncSnapshot {
         var amount: Double
     }
 
-    struct TombstoneDTO: Codable {
+    nonisolated struct TombstoneDTO: Codable, Sendable {
         var type: String
         var syncID: UUID
         var deletedAt: Date
     }
 
-    struct BudgetSettingsDTO: Codable {
+    nonisolated struct BudgetSettingsDTO: Codable, Sendable {
         var cycleEnabled: Bool?
         var startDay: Int?
         var endDay: Int?
         var incomeMode: String?
     }
 
-    struct PayrollSettingsDTO: Codable {
+    nonisolated struct PayrollSettingsDTO: Codable, Sendable {
         var salaryTaxMonthMode: String?
         var includePayroll: Bool?
     }
 
     @MainActor
-    static func makeData(context: ModelContext) throws -> Data {
+    static func makePayload(context: ModelContext) throws -> Payload {
         let banks = try context.fetch(FetchDescriptor<Bank>())
         let bankSyncIDByName = Dictionary(
             banks.compactMap { bank in bank.syncID.map { (bank.name, $0) } },
@@ -748,10 +751,19 @@ enum SyncSnapshot {
             tombstones: SyncTombstoneStore.all()
         )
 
+        return payload
+    }
+
+    nonisolated static func encodePayload(_ payload: Payload) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(payload)
+    }
+
+    @MainActor
+    static func makeData(context: ModelContext) throws -> Data {
+        try encodePayload(makePayload(context: context))
     }
 
     @MainActor
@@ -983,7 +995,7 @@ enum SyncSnapshot {
     }
 }
 
-struct HardwareInfo: Codable {
+nonisolated struct HardwareInfo: Codable, Sendable {
     var identifier: String
     var name: String
 }
