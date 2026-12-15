@@ -83,6 +83,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var lockWindow: UIWindow?
+    private var lockObserver: NSObjectProtocol?
 
     func scene(
         _ scene: UIScene,
@@ -102,14 +104,29 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         let window = UIWindow(windowScene: windowScene)
+        let appLock = AppLockManager.shared
         let root = ContentView()
             .environment(AppEnvironment.toast)
             .environment(PendingBillStore.shared)
             .environment(AppRouter.shared)
+            .environment(appLock)
             .modelContainer(AppEnvironment.container)
         window.rootViewController = UIHostingController(rootView: root)
         window.makeKeyAndVisible()
         self.window = window
+
+        lockObserver = NotificationCenter.default.addObserver(
+            forName: .appLockStateChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncLockWindow()
+            }
+        }
+        if appLock.isLocked {
+            syncLockWindow()
+        }
 
         #if DEBUG
         if CommandLine.arguments.contains("-simulateShortcut") {
@@ -121,6 +138,39 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             )
         }
         #endif
+    }
+
+    @MainActor
+    private func syncLockWindow() {
+        let locked = AppLockManager.shared.isLocked
+        if locked {
+            if lockWindow == nil, let windowScene = window?.windowScene {
+                let window = UIWindow(windowScene: windowScene)
+                window.rootViewController = UIHostingController(rootView: AppLockView().environment(AppLockManager.shared))
+                window.windowLevel = .alert + 1
+                window.backgroundColor = .clear
+                lockWindow = window
+            }
+            lockWindow?.isHidden = false
+            lockWindow?.makeKeyAndVisible()
+        } else {
+            lockWindow?.isHidden = true
+            window?.makeKeyAndVisible()
+        }
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        AppLockManager.shared.lockIfNeeded()
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        AppLockManager.shared.lockIfNeeded()
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        Task { @MainActor in
+            await AppLockManager.shared.unlockIfNeeded()
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

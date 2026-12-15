@@ -924,6 +924,131 @@ final class MainIssuesTests: XCTestCase {
         XCTAssertTrue(records.isEmpty)
     }
 
+    func testFaceIDEnabledLocksAtStartup() throws {
+        let suite = "Record-iOS-faceID-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: AppLockManager.enabledKey)
+
+        let manager = AppLockManager(
+            defaults: defaults,
+            authenticator: TestBiometricAuthenticator(available: true, succeeds: true)
+        )
+
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertTrue(manager.isLocked)
+    }
+
+    func testFaceIDEnableAndUnlockFlow() async throws {
+        let suite = "Record-iOS-faceID-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let manager = AppLockManager(
+            defaults: defaults,
+            authenticator: TestBiometricAuthenticator(available: true, succeeds: true)
+        )
+
+        XCTAssertFalse(manager.isEnabled)
+        let enabled = await manager.enableFaceID()
+        XCTAssertTrue(enabled)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertFalse(manager.isLocked)
+        XCTAssertTrue(defaults.bool(forKey: AppLockManager.enabledKey))
+
+        manager.lockIfNeeded()
+        XCTAssertTrue(manager.isLocked)
+        await manager.unlockIfNeeded()
+        XCTAssertFalse(manager.isLocked)
+
+        manager.disableFaceID()
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertFalse(manager.isLocked)
+        XCTAssertFalse(defaults.bool(forKey: AppLockManager.enabledKey))
+    }
+
+    func testFaceIDUnavailableKeepsLockDisabled() async throws {
+        let suite = "Record-iOS-faceID-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let manager = AppLockManager(
+            defaults: defaults,
+            authenticator: TestBiometricAuthenticator(available: false, succeeds: true)
+        )
+
+        let enabled = await manager.enableFaceID()
+        XCTAssertFalse(enabled)
+        XCTAssertFalse(manager.isEnabled)
+        XCTAssertFalse(manager.isLocked)
+        XCTAssertNotNil(manager.errorMessage)
+    }
+
+    func testFaceIDFailureDoesNotAutoRetryUntilManualUnlock() async throws {
+        let suite = "Record-iOS-faceID-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: AppLockManager.enabledKey)
+        let authenticator = CountingBiometricAuthenticator(available: true, succeeds: false)
+        let manager = AppLockManager(defaults: defaults, authenticator: authenticator)
+
+        await manager.unlockIfNeeded()
+        XCTAssertTrue(manager.isLocked)
+        XCTAssertNotNil(manager.errorMessage)
+        await manager.unlockIfNeeded()
+        XCTAssertEqual(authenticator.calls, 1)
+
+        await manager.unlock()
+        XCTAssertEqual(authenticator.calls, 2)
+        XCTAssertTrue(manager.isLocked)
+    }
+
+    func testManualTaxIsSkippedByAdjustmentsAndBumpsUpdatedAt() throws {
+        let context = try makeEmptyContext()
+        let janDate = DateComponents(calendar: .current, year: 2026, month: 1, day: 15).date!
+        let febDate = DateComponents(calendar: .current, year: 2026, month: 2, day: 15).date!
+        let oldUpdatedAt = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let manualJan = SalaryRecord(
+            date: janDate,
+            baseSalary: 15_000,
+            overtimePay: 0,
+            oneTimeBonus: 0,
+            socialInsurance: 2_000,
+            tax: 500,
+            taxRate: 3,
+            taxManual: true,
+            updatedAt: oldUpdatedAt
+        )
+        let autoFeb = SalaryRecord(
+            date: febDate,
+            baseSalary: 15_000,
+            overtimePay: 0,
+            oneTimeBonus: 0,
+            socialInsurance: 2_000,
+            tax: 999,
+            taxRate: 10,
+            taxManual: false,
+            updatedAt: oldUpdatedAt
+        )
+        context.insert(manualJan)
+        context.insert(autoFeb)
+        try context.save()
+
+        let adjustments = salaryTaxAdjustments(salaries: [manualJan, autoFeb], mode: .current)
+        XCTAssertEqual(adjustments.count, 1)
+        XCTAssertEqual(adjustments.first?.record.id, autoFeb.id)
+        // Cumulative taxable for Jan+Feb = (15000-2000-5000)*2 = 16000 -> 16000*0.03 = 480;
+        // since Jan manual tax is 500, Feb tax is max(0, 480 - 500) = 0.
+        XCTAssertEqual(adjustments.first?.newTax, 0)
+
+        applySalaryTaxAdjustments(adjustments)
+        XCTAssertEqual(manualJan.tax, 500)
+        XCTAssertEqual(manualJan.updatedAt, oldUpdatedAt)
+        XCTAssertEqual(autoFeb.tax, 0)
+        XCTAssertGreaterThan(autoFeb.updatedAt ?? .distantPast, oldUpdatedAt)
+    }
+
     private func decode(_ data: Data) throws -> SyncSnapshot.Payload {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -948,5 +1073,34 @@ final class MainIssuesTests: XCTestCase {
         ])
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
         return ModelContext(try ModelContainer(for: schema, configurations: [configuration]))
+    }
+}
+
+private struct TestBiometricAuthenticator: BiometricAuthenticating {
+    let available: Bool
+    let succeeds: Bool
+
+    func canAuthenticate() -> Bool { available }
+
+    func authenticate(reason: String) async -> Result<Void, Error> {
+        succeeds ? .success(()) : .failure(NSError(domain: "test", code: 1))
+    }
+}
+
+private final class CountingBiometricAuthenticator: BiometricAuthenticating {
+    let available: Bool
+    let succeeds: Bool
+    private(set) var calls = 0
+
+    init(available: Bool, succeeds: Bool) {
+        self.available = available
+        self.succeeds = succeeds
+    }
+
+    func canAuthenticate() -> Bool { available }
+
+    func authenticate(reason: String) async -> Result<Void, Error> {
+        calls += 1
+        return succeeds ? .success(()) : .failure(NSError(domain: "test", code: 1))
     }
 }

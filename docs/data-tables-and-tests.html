@@ -534,12 +534,12 @@
 
 <div class="panel" id="p5">
   <h2>单元测试</h2>
-  <p class="sub">按业务模块重要程度排序；当前 34 个 XCTest 单元用例 + 11 个 XCUITest，共 45 个自动化用例；全量 45/45 通过（2026-12-10 21:17）；启动/Tab 性能与跨 Tab/备份回归均包含在全量中。</p>
+  <p class="sub">按业务模块重要程度排序；当前 38 个 XCTest 单元用例 + 11 个 XCUITest，共 49 个自动化用例；全量 49/49 通过（2026-12-15 19:06）。</p>
   <p class="muted">时间标签为用例最近提交/验证时间；2026-12-09 对应跨 Tab 状态修复，2026-12-10 对应启动预热与性能回归用例。</p>
 
   <div class="stat-row">
-    <div class="stat"><b>45</b><span>总用例</span></div>
-    <div class="stat"><b>34</b><span>XCTest 单元</span></div>
+    <div class="stat"><b>49</b><span>总用例</span></div>
+    <div class="stat"><b>38</b><span>XCTest 单元</span></div>
     <div class="stat"><b>11</b><span>XCUITest</span></div>
     <div class="stat"><b>0</b><span>失败用例</span></div>
   </div>
@@ -1050,14 +1050,14 @@ xcodebuild test \
 
     <div class="rel-card issue-card">
       <div class="rel-title">UI · 新增存款主流程</div>
-      <div class="rel-body">从资产页打开新增存款，输入本金并保存，验证「已添加存款」提示与银行默认关联。</div>
+      <div class="rel-body">从资产页打开新增存款，输入本金，点击键盘「完成」确认键盘收起，再保存并验证「已添加存款」提示。</div>
       <div class="case-detail">
         <p><b>用例</b>：<code>testDepositEditorCanAddDeposit()</code></p>
-        <p><b>遇到场景</b>：资产页打开新增存款，输入本金 1000。</p>
-        <p><b>要解决的问题</b>：保存按钮可用，保存后出现「已添加存款」提示，列表可读。</p>
+        <p><b>遇到场景</b>：资产页打开新增存款，输入本金 1000，点击键盘完成按钮。</p>
+        <p><b>要解决的问题</b>：键盘完成后能收起，保存按钮可用，保存后出现「已添加存款」提示。</p>
       </div>
       <span class="status auto">XCUITest · 存款主流程</span>
-      <span class="test-time">2026-12-08 21:49</span>
+      <span class="test-time">2026-12-15 15:19</span>
     </div>
 
     <div class="rel-card issue-card">
@@ -1123,11 +1123,11 @@ xcodebuild test \
   </div>
 
   <div class="note safe">
-    <b>最近验证</b>：2026-12-10 21:17 · 全量 34 个 XCTest + 11 个 UI = 45/45 通过；命令 <code>Scripts/run_tests.sh</code>。
+    <b>最近验证</b>：2026-12-15 19:06 · 全量 38 个 XCTest + 11 个 UI = 49/49 通过；命令 <code>Scripts/run_tests.sh</code>。
   </div>
 
   <div class="note">
-    <b>当前测试边界</b>：保存失败路径尚未通过内存 context 注入错误；重复审核、记账、存款、银行编辑器、Excel 预览导入、账单/分析/资产跨 Tab 状态已有 XCUITest 覆盖，保存失败仍未自动化。当前 45 个用例覆盖已确认的主要回归点；新增性能用例需在 CodeReview 时纳入全量验证。
+    <b>当前测试边界</b>：保存失败路径尚未通过内存 context 注入错误；重复审核、记账、存款、银行编辑器、Excel 预览导入、账单/分析/资产跨 Tab 状态已有 XCUITest 覆盖，保存失败仍未自动化。当前 49 个用例覆盖已确认的主要回归点；新增面容锁与性能用例需在 CodeReview 时纳入全量验证。
   </div>
 </div>
 

@@ -216,7 +216,9 @@ private func salaryTaxResults(
             mode: mode
         )
         results.append((ordered[index], result))
-        snapshots[index].tax = result.tax
+        if !ordered[index].taxManual {
+            snapshots[index].tax = result.tax
+        }
     }
 
     return results
@@ -225,7 +227,8 @@ private func salaryTaxResults(
 @MainActor
 func salaryTaxAdjustments(salaries: [SalaryRecord], mode: SalaryTaxMonthMode) -> [SalaryTaxAdjustment] {
     salaryTaxResults(salaries: salaries, mode: mode).compactMap { item in
-        guard abs(item.salary.tax - item.result.tax) > salaryTaxTolerance else { return nil }
+        guard !item.salary.taxManual,
+              abs(item.salary.tax - item.result.tax) > salaryTaxTolerance else { return nil }
         return SalaryTaxAdjustment(
             record: item.salary,
             oldTax: item.salary.tax,
@@ -242,7 +245,8 @@ func normalizeSalaryTaxRates(salaries: [SalaryRecord], mode: SalaryTaxMonthMode)
     guard SalaryTaxTable.preservedVersion < SalaryTaxTable.version else { return 0 }
     var count = 0
     for item in salaryTaxResults(salaries: salaries, mode: mode) {
-        guard abs(item.salary.tax - item.result.tax) <= salaryTaxTolerance,
+        guard !item.salary.taxManual,
+              abs(item.salary.tax - item.result.tax) <= salaryTaxTolerance,
               abs(item.salary.taxRate - item.result.taxRate) > salaryTaxTolerance else { continue }
         item.salary.taxRate = item.result.taxRate
         count += 1
@@ -252,9 +256,13 @@ func normalizeSalaryTaxRates(salaries: [SalaryRecord], mode: SalaryTaxMonthMode)
 
 @MainActor
 func applySalaryTaxAdjustments(_ adjustments: [SalaryTaxAdjustment]) {
+    let now = Date()
+    let platform = SyncPlatform.ios.rawValue
     for item in adjustments {
         item.record.tax = item.newTax
         item.record.taxRate = item.newTaxRate
+        item.record.updatedAt = now
+        item.record.originPlatform = platform
     }
 }
 

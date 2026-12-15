@@ -80,14 +80,21 @@ enum DesktopSnapshot {
         defer { if accessing { dbURL.stopAccessingSecurityScopedResource() } }
 
         var coordinationError: NSError?
-        var coordinatedURL: URL?
+        var copyError: Error?
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("desktop-restore-\(UUID().uuidString).db")
         NSFileCoordinator().coordinate(readingItemAt: dbURL, options: [], error: &coordinationError) { coordinated in
-            coordinatedURL = coordinated
+            do {
+                try FileManager.default.copyItem(at: coordinated, to: tempURL)
+            } catch {
+                copyError = error
+            }
         }
-        guard coordinationError == nil, let fileURL = coordinatedURL else { throw SyncError.invalidDesktopBackup }
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        guard coordinationError == nil, copyError == nil else { throw SyncError.invalidDesktopBackup }
 
         var handle: OpaquePointer?
-        guard sqlite3_open_v2(fileURL.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = handle else {
+        guard sqlite3_open_v2(tempURL.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = handle else {
             if let handle { sqlite3_close(handle) }
             throw SyncError.invalidDesktopBackup
         }

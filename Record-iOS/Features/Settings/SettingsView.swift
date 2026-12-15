@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
     @Environment(ToastCenter.self) private var toast
+    @Environment(AppLockManager.self) private var appLock
     @Query private var categories: [CategoryItem]
-    @Query private var records: [RecordItem]
     @AppStorage("record.sync.folderName") private var syncFolderName = ""
     @AppStorage("record.sync.lastBackupText") private var lastBackup = ""
     @AppStorage("record.appearance") private var appearance = "system"
@@ -19,6 +19,7 @@ struct SettingsView: View {
     @State private var showAppearance = false
     @State private var showAI = false
     @State private var showScene = false
+    @State private var securityAlertMessage: String?
     @State private var didHandleLaunchArgs = false
 
     var body: some View {
@@ -83,6 +84,45 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    settingsGroup(L10n.Security.dataSecurity) {
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color(hexString: "E2434F"))
+                                .frame(width: 29, height: 29)
+                                .overlay {
+                                    Image(systemName: "faceid")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                }
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L10n.Security.faceId)
+                                    .font(AppFont.important)
+                                    .foregroundStyle(Theme.text)
+                                Text(appLock.isEnabled ? L10n.Security.faceIdEnabled : L10n.Security.faceIdDisabled)
+                                    .font(AppFont.small)
+                                    .foregroundStyle(Theme.text3)
+                            }
+
+                            Spacer(minLength: 12)
+
+                            Toggle("", isOn: faceIDBinding)
+                                .labelsHidden()
+                                .tint(Theme.brand)
+                                .disabled(appLock.isAuthenticating)
+                                .accessibilityIdentifier("security.faceID.toggle")
+                        }
+                        .frame(minHeight: 52)
+                        .padding(.horizontal, 14)
+                    }
+
+                    Text(L10n.Security.faceIdHint)
+                        .font(AppFont.small)
+                        .foregroundStyle(Theme.text3)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 2)
 
                     settingsGroup(L10n.Settings.personalization) {
                         Button {
@@ -199,6 +239,16 @@ struct SettingsView: View {
             } message: {
                 Text(L10n.Settings.feedbackMessage(version))
             }
+            .alert(L10n.Security.faceId, isPresented: Binding(
+                get: { securityAlertMessage != nil },
+                set: { if !$0 { securityAlertMessage = nil } }
+            )) {
+                Button(L10n.Common.done, role: .cancel) {
+                    securityAlertMessage = nil
+                }
+            } message: {
+                Text(securityAlertMessage ?? "")
+            }
             #if DEBUG
             .onAppear {
                 guard !didHandleLaunchArgs else { return }
@@ -279,6 +329,26 @@ struct SettingsView: View {
         Divider()
             .overlay(Theme.border)
             .padding(.leading, 55)
+    }
+
+    private var faceIDBinding: Binding<Bool> {
+        Binding(
+            get: { appLock.isEnabled },
+            set: { enabled in
+                if enabled {
+                    Task { @MainActor in
+                        if await appLock.enableFaceID() {
+                            toast.show(L10n.Security.faceIdEnabledToast)
+                        } else {
+                            securityAlertMessage = appLock.errorMessage ?? L10n.Security.faceIdFailed
+                        }
+                    }
+                } else {
+                    appLock.disableFaceID()
+                    toast.show(L10n.Security.faceIdDisabledToast)
+                }
+            }
+        )
     }
 
     private var syncValue: String {
@@ -419,6 +489,7 @@ private struct AppearancePickerView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.height(340)])
+        .presentationBackground(Theme.background)
     }
 }
 
@@ -573,6 +644,7 @@ private struct SyncVersionPickerView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
         .overlay {
             if isBackingUp {
                 ZStack {
@@ -675,6 +747,7 @@ private struct SyncBackupDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let info: SyncBackupInfo
     let local: SyncDataCounts
+    @State private var detent: PresentationDetent = .height(480)
 
     var body: some View {
         NavigationStack {
@@ -702,7 +775,8 @@ private struct SyncBackupDetailView: View {
             }
         }
         .tint(Theme.brand)
-        .presentationDetents([.height(480), .large])
+        .presentationDetents([.height(480), .large], selection: $detent)
+        .presentationBackground(Theme.background)
     }
 
     private var infoCard: some View {
@@ -2556,6 +2630,7 @@ private struct DeleteCategoryView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
     }
 
     private func optionRow(
@@ -2769,6 +2844,12 @@ private struct AddCategoryView: View {
                     .fontWeight(.semibold)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || CategoryRepair.isCorrupted(name))
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
         }
         .tint(Theme.brand)
@@ -2813,5 +2894,7 @@ private struct AboutView: View {
 
 #Preview {
     SettingsView()
+        .environment(AppEnvironment.toast)
+        .environment(AppLockManager.shared)
         .modelContainer(for: [RecordItem.self, CategoryItem.self], inMemory: true)
 }

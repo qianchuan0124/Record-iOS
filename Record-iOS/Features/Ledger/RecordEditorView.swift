@@ -105,6 +105,7 @@ struct RecordEditorView: View {
             }
         }
         .presentationDetents([.height(540), .large], selection: $detent)
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .onAppear(perform: load)

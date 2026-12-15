@@ -235,6 +235,7 @@ struct DatePickerSheet: View {
         .background(Theme.background)
         .tint(Theme.brand)
         .presentationDetents([.medium])
+        .presentationBackground(Theme.background)
     }
 }
 
@@ -292,6 +293,7 @@ struct WheelPickerSheet<Option: Hashable>: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.height(300)])
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
     }
 }

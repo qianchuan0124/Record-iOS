@@ -30,6 +30,7 @@ enum AppEnvironment {
         UserDefaults.standard.removeObject(forKey: "record.duplicateReview.seeded.v1")
         UserDefaults.standard.removeObject(forKey: "record.sync.autoMerge")
         UserDefaults.standard.removeObject(forKey: SyncFolderService.autoBackupKey)
+        UserDefaults.standard.removeObject(forKey: AppLockManager.enabledKey)
         if ProcessInfo.processInfo.arguments.contains("-useLocalFolder"),
            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? SyncFolderService.saveFolder(url)

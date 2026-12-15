@@ -260,6 +260,22 @@ enum ExcelImportParser {
         return RecordType(rawValue: text.lowercased())
     }
 
+    private static let dateFormatters: [DateFormatter] = {
+        let formats = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "yyyy/M/d", "yyyy/MM/dd"]
+        return formats.map { format in
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = format
+            return formatter
+        }
+    }()
+
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
+    }()
+
     private static func date(_ text: String) -> Date? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
@@ -269,15 +285,15 @@ enum ExcelImportParser {
            serial < 100_000,
            !value.contains("-"),
            !value.contains("/") {
-            let date = Date(timeIntervalSince1970: (serial - 25_569) * 86_400)
-            return Calendar.current.startOfDay(for: date)
+            let utcDate = Date(timeIntervalSince1970: (serial - 25_569) * 86_400)
+            let components = utcCalendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: utcDate)
+            if let localDate = Calendar.current.date(from: components) {
+                return localDate
+            }
+            return Calendar.current.startOfDay(for: utcDate)
         }
 
-        let formats = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd", "yyyy/M/d", "yyyy/MM/dd"]
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = format
+        for formatter in dateFormatters {
             if let date = formatter.date(from: value) {
                 return date
             }

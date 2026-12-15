@@ -85,12 +85,8 @@ struct AssetsView: View {
         Set(deposits.map { $0.bankSyncID?.uuidString ?? "name:\($0.bankName)" }).count
     }
 
-    private var sortedDeposits: [DepositRecord] {
-        deposits.sorted { $0.order < $1.order }
-    }
-
     private var displayDeposits: [DepositRecord] {
-        orderedDeposits.isEmpty ? sortedDeposits : orderedDeposits
+        orderedDeposits.isEmpty ? deposits : orderedDeposits
     }
 
 
@@ -262,7 +258,7 @@ struct AssetsView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .onAppear {
-            if orderedDeposits.isEmpty { orderedDeposits = sortedDeposits }
+            if orderedDeposits.isEmpty { orderedDeposits = deposits }
             budgetPreferences = BudgetPreferences.load()
             payrollPreferences = PayrollPreferences.load()
         }
@@ -278,7 +274,7 @@ struct AssetsView: View {
             if loaded != payrollPreferences { payrollPreferences = loaded }
         }
         .onChange(of: deposits.count) { _, _ in
-            orderedDeposits = sortedDeposits
+            orderedDeposits = deposits
         }
         #if DEBUG
         .onAppear {
@@ -1263,7 +1259,10 @@ private struct DepositEditorView: View {
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button(L10n.Common.done) { bankSearchFocused = false }
+                    Button(L10n.Common.done) {
+                        bankSearchFocused = false
+                        KeyboardDismissal.dismiss()
+                    }
                 }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)
@@ -1271,6 +1270,7 @@ private struct DepositEditorView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
         .sheet(isPresented: $showDatePicker) {
             DatePickerSheet(title: L10n.Assets.depositDate, date: $startDate)
         }
@@ -1773,6 +1773,7 @@ private struct SalaryEditorView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
         .overlay {
             if showDatePicker {
                 DatePickerOverlay(
@@ -2130,12 +2131,19 @@ private struct BonusEditorView: View {
                     Button(L10n.Common.save) { save() }
                         .disabled((Double(bonus) ?? 0) <= 0)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
         }
         .tint(Theme.brand)
         .presentationDetents([.fraction(0.66)])
+        .presentationBackground(Theme.background)
         .sheet(isPresented: $showDatePicker) {
             DatePickerSheet(title: L10n.Common.date, date: $date)
         }
@@ -2208,6 +2216,7 @@ private struct BudgetEditorView: View {
     @State private var amount = ""
     @State private var loaded = false
     @State private var showDeleteConfirm = false
+    @State private var detent: PresentationDetent = .height(310)
     @FocusState private var nameFocused: Bool
 
     private var canSave: Bool {
@@ -2275,7 +2284,8 @@ private struct BudgetEditorView: View {
             }
         }
         .tint(Theme.brand)
-        .presentationDetents([.height(310), .large])
+        .presentationDetents([.height(310), .large], selection: $detent)
+        .presentationBackground(Theme.background)
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -2384,6 +2394,7 @@ private struct BudgetSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var settings: BudgetPreferences
     @State private var draft: BudgetPreferences
+    @State private var detent: PresentationDetent = .height(420)
 
     init(settings: Binding<BudgetPreferences>) {
         _settings = settings
@@ -2473,7 +2484,8 @@ private struct BudgetSettingsView: View {
             }
         }
         .tint(Theme.brand)
-        .presentationDetents([.height(420), .large])
+        .presentationDetents([.height(420), .large], selection: $detent)
+        .presentationBackground(Theme.background)
     }
 
     private func dayRow(title: String, value: Binding<Int>) -> some View {

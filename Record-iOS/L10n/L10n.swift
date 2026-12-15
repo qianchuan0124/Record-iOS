@@ -816,6 +816,39 @@ enum L10n {
         }
     }
 
+    enum Security {
+        /// 数据安全
+        static let dataSecurity = L10nCore.string("security_data_security")
+        /// 面容识别
+        static let faceId = L10nCore.string("security_face_id")
+        /// 正在验证…
+        static let faceIdAuthenticating = L10nCore.string("security_face_id_authenticating")
+        /// 未开启
+        static let faceIdDisabled = L10nCore.string("security_face_id_disabled")
+        /// 面容识别已关闭
+        static let faceIdDisabledToast = L10nCore.string("security_face_id_disabled_toast")
+        /// 开启面容识别以保护记账数据
+        static let faceIdEnableReason = L10nCore.string("security_face_id_enable_reason")
+        /// 已开启
+        static let faceIdEnabled = L10nCore.string("security_face_id_enabled")
+        /// 面容识别已开启
+        static let faceIdEnabledToast = L10nCore.string("security_face_id_enabled_toast")
+        /// 面容验证失败，请重试。
+        static let faceIdFailed = L10nCore.string("security_face_id_failed")
+        /// 开启后，每次进入 App 都需要进行面容验证。
+        static let faceIdHint = L10nCore.string("security_face_id_hint")
+        /// 验证面容后继续使用记账清单
+        static let faceIdLockedHint = L10nCore.string("security_face_id_locked_hint")
+        /// 面容验证
+        static let faceIdLockedTitle = L10nCore.string("security_face_id_locked_title")
+        /// 当前设备未启用面容识别，请先在系统设置中录入面容。
+        static let faceIdUnavailable = L10nCore.string("security_face_id_unavailable")
+        /// 验证面容以进入记账清单
+        static let faceIdUnlockReason = L10nCore.string("security_face_id_unlock_reason")
+        /// 验证面容
+        static let faceIdVerify = L10nCore.string("security_face_id_verify")
+    }
+
     enum Sync {
         /// 同步文件夹访问权限已失效，请重新选择文件夹。
         static let accessLost = L10nCore.string("sync_access_lost")
@@ -841,7 +874,7 @@ enum L10n {
         static let backupFailed = L10nCore.string("sync_backup_failed")
         /// 无法写入同步文件夹，请检查文件夹权限后重试。
         static let backupFailedMessage = L10nCore.string("sync_backup_failed_message")
-        /// 每次生成一个快照文件，文件夹内保留最近 5 份；应用回到前台且距上次备份超过 5 分钟时自动备份。
+        /// 每次备份都会生成一份独立快照，文件夹中只保留最近 5 份；App 回到前台时，如果距离上次备份超过 5 分钟，会自动备份一次。
         static let backupHint = L10nCore.string("sync_backup_hint")
         /// 立即备份到文件夹
         static let backupNow = L10nCore.string("sync_backup_now")

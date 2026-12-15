@@ -2088,6 +2088,7 @@ private struct SceneBillPickerSheet: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.height(mode == .type ? 310 : 360)])
+        .presentationBackground(Theme.background)
     }
 }
 
@@ -2130,6 +2131,7 @@ private struct SceneDateTimePickerSheet: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.height(360)])
+        .presentationBackground(Theme.background)
     }
 }
 

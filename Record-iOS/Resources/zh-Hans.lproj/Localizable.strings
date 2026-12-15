@@ -369,6 +369,23 @@
 "settings_new_top_level" = "将新增一个一级分类";
 "settings_new_under" = "将新增到「%@」下";
 
+/* Security */
+"security_data_security" = "数据安全";
+"security_face_id" = "面容识别";
+"security_face_id_enabled" = "已开启";
+"security_face_id_disabled" = "未开启";
+"security_face_id_enabled_toast" = "面容识别已开启";
+"security_face_id_disabled_toast" = "面容识别已关闭";
+"security_face_id_hint" = "开启后，每次进入 App 都需要进行面容验证。";
+"security_face_id_enable_reason" = "开启面容识别以保护记账数据";
+"security_face_id_unlock_reason" = "验证面容以进入记账清单";
+"security_face_id_unavailable" = "当前设备未启用面容识别，请先在系统设置中录入面容。";
+"security_face_id_failed" = "面容验证失败，请重试。";
+"security_face_id_locked_title" = "面容验证";
+"security_face_id_locked_hint" = "验证面容后继续使用记账清单";
+"security_face_id_verify" = "验证面容";
+"security_face_id_authenticating" = "正在验证…";
+
 /* Sync */
 "sync_title" = "iCloud 同步";
 "sync_folder" = "同步文件夹";

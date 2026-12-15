@@ -35,6 +35,8 @@
     <string>AppIcon</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSFaceIDUsageDescription</key>
+    <string>用于验证面容以保护记账数据</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>选择账单截图或录屏进行识别</string>
     <key>UIApplicationSceneManifest</key>

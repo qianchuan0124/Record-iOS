@@ -78,6 +78,7 @@ struct ContentView: View {
     @Environment(ToastCenter.self) private var toast
     @Environment(PendingBillStore.self) private var pendingBills
     @Environment(AppRouter.self) private var appRouter
+    @Environment(AppLockManager.self) private var appLock
     @State private var sceneRecords = SceneRecognitionRecordStore.shared
     @State private var tab: AppTab = .ledger
     @State private var mountedTabs: Set<AppTab> = Set(AppTab.allCases)
@@ -94,8 +95,11 @@ struct ContentView: View {
     @State private var showRecalcAlert = false
     @State private var pendingScenePresentation: PendingScenePresentation?
     @State private var pendingSourceSelection: PendingSourceSelection?
+    @State private var pendingSourcePickerDetent: PresentationDetent = .medium
     @State private var debugShowScene = false
     @State private var sceneRecordsSyncTask: Task<Void, Never>?
+    @State private var hasDeferredUnlockWork = false
+    @State private var didEvaluateStartupSalary = false
     @AppStorage("record.appearance") private var appearance = "system"
     @AppStorage("record.lastPendingNoticeTime") private var lastPendingNoticeTime = 0.0
 
@@ -112,6 +116,7 @@ struct ContentView: View {
             if mountedTabs.contains(.analysis) || tab == .analysis {
                 AnalysisView()
                     .onAppear { TabSwitchTiming.appeared(.analysis) }
+                    .opacity(tab == .analysis ? 1 : 0)
                     .allowsHitTesting(tab == .analysis)
                     .accessibilityHidden(tab != .analysis)
                     .zIndex(tab == .analysis ? 1 : 0)
@@ -129,6 +134,7 @@ struct ContentView: View {
             if mountedTabs.contains(.settings) || tab == .settings {
                 SettingsView()
                     .onAppear { TabSwitchTiming.appeared(.settings) }
+                    .opacity(tab == .settings ? 1 : 0)
                     .allowsHitTesting(tab == .settings)
                     .accessibilityHidden(tab != .settings)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -223,7 +229,8 @@ struct ContentView: View {
                     pendingSourceSelection = nil
                 }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $pendingSourcePickerDetent)
+            .presentationBackground(Theme.background)
             .presentationDragIndicator(.visible)
         }
         .photosPicker(
@@ -302,49 +309,51 @@ struct ContentView: View {
             Text(L10n.Assets.recalcMessage(recalcAdjustments.count))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            guard !appLock.isLocked else {
+                hasDeferredUnlockWork = true
+                return
+            }
             checkPendingAfterForeground()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                checkPendingAfterForeground()
-                pendingBills.syncWithCloud()
-                CategoryLearningStore.shared.syncWithCloud()
-                SceneProfileStore.shared.syncWithCloud()
-                SceneProfileSampleStore.shared.syncWithCloud()
-                Task { await ScenePublicProfileService.sync() }
-                prunePendingDuplicates()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(2))
-                    if !SyncV2Merge.hasStagedMerge {
-                        SyncFolderService.autoBackupIfNeeded(context: context)
-                    }
-                    await autoSync.syncIfNeeded(context: context)
+                guard !appLock.isLocked else {
+                    hasDeferredUnlockWork = true
+                    return
                 }
-                PendingImportLog.write("scene active import=\(appRouter.importRequest != nil)")
-                presentImportRequest()
-                presentSceneReviewRequest()
+                runForegroundActiveWork()
             }
+        }
+        .onChange(of: appLock.isLocked) { _, isLocked in
+            guard !isLocked, hasDeferredUnlockWork else { return }
+            hasDeferredUnlockWork = false
+            runForegroundActiveWork()
+            evaluateStartupSalaryAndSyncIfNeeded()
         }
         .task {
             await prewarmTabs()
         }
         .task {
-            checkPendingAfterForeground()
-            PendingImportLog.write("content task import=\(appRouter.importRequest != nil)")
-            presentImportRequest()
-            presentSceneReviewRequest()
+            if appLock.isLocked {
+                hasDeferredUnlockWork = true
+            } else {
+                checkPendingAfterForeground()
+                PendingImportLog.write("content task import=\(appRouter.importRequest != nil)")
+                presentImportRequest()
+                presentSceneReviewRequest()
 
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !AppEnvironment.isUITesting else { return }
-                pendingBills.syncWithCloud()
-                await Task.yield()
-                CategoryLearningStore.shared.syncWithCloud()
-                await Task.yield()
-                SceneProfileStore.shared.syncWithCloud()
-                SceneProfileSampleStore.shared.syncWithCloud()
-                prunePendingDuplicates()
-                await ScenePublicProfileService.sync()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !AppEnvironment.isUITesting, !appLock.isLocked else { return }
+                    pendingBills.syncWithCloud()
+                    await Task.yield()
+                    CategoryLearningStore.shared.syncWithCloud()
+                    await Task.yield()
+                    SceneProfileStore.shared.syncWithCloud()
+                    SceneProfileSampleStore.shared.syncWithCloud()
+                    prunePendingDuplicates()
+                    await ScenePublicProfileService.sync()
+                }
             }
 
             let initialCategories = (try? context.fetch(FetchDescriptor<CategoryItem>())) ?? []
@@ -429,39 +438,71 @@ struct ContentView: View {
             }
             #endif
 
-            let descriptor = FetchDescriptor<SalaryRecord>(sortBy: [SortDescriptor(\.date)])
-            if let salaries = try? context.fetch(descriptor) {
-                let mode = PayrollPreferences.load().salaryTaxMonthMode
-                if normalizeSalaryTaxRates(salaries: salaries, mode: mode) > 0 {
-                    try? context.save()
-                }
-                let adjustments = salaryTaxAdjustments(
-                    salaries: salaries,
-                    mode: mode
-                )
-                #if DEBUG
-                let skipPrompt = CommandLine.arguments.contains("-skipTaxRecalcPrompt")
-                #else
-                let skipPrompt = false
-                #endif
-                if !skipPrompt, !adjustments.isEmpty, SalaryTaxTable.preservedVersion < SalaryTaxTable.version {
-                    recalcAdjustments = adjustments
-                    showRecalcAlert = true
-                }
+            if appLock.isLocked {
+                hasDeferredUnlockWork = true
+            } else {
+                evaluateStartupSalaryAndSyncIfNeeded()
             }
+        }
+    }
 
-            if !showRecalcAlert {
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !showRecalcAlert else { return }
-                    SalaryDuplicateReviewCenter.shared.scan(context: context)
-                }
+    private func runForegroundActiveWork() {
+        checkPendingAfterForeground()
+        pendingBills.syncWithCloud()
+        CategoryLearningStore.shared.syncWithCloud()
+        SceneProfileStore.shared.syncWithCloud()
+        SceneProfileSampleStore.shared.syncWithCloud()
+        Task { await ScenePublicProfileService.sync() }
+        prunePendingDuplicates()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !appLock.isLocked else { return }
+            if !SyncV2Merge.hasStagedMerge {
+                SyncFolderService.autoBackupIfNeeded(context: context)
             }
+            await autoSync.syncIfNeeded(context: context)
+        }
+        PendingImportLog.write("scene active import=\(appRouter.importRequest != nil)")
+        presentImportRequest()
+        presentSceneReviewRequest()
+    }
 
+    private func evaluateStartupSalaryAndSyncIfNeeded() {
+        guard !didEvaluateStartupSalary else { return }
+        didEvaluateStartupSalary = true
+        let descriptor = FetchDescriptor<SalaryRecord>(sortBy: [SortDescriptor(\.date)])
+        if let salaries = try? context.fetch(descriptor) {
+            let mode = PayrollPreferences.load().salaryTaxMonthMode
+            if normalizeSalaryTaxRates(salaries: salaries, mode: mode) > 0 {
+                try? context.save()
+            }
+            let adjustments = salaryTaxAdjustments(
+                salaries: salaries,
+                mode: mode
+            )
+            #if DEBUG
+            let skipPrompt = CommandLine.arguments.contains("-skipTaxRecalcPrompt")
+            #else
+            let skipPrompt = false
+            #endif
+            if !skipPrompt, !adjustments.isEmpty, SalaryTaxTable.preservedVersion < SalaryTaxTable.version {
+                recalcAdjustments = adjustments
+                showRecalcAlert = true
+            }
+        }
+
+        if !showRecalcAlert {
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                await autoSync.syncIfNeeded(context: context)
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !showRecalcAlert, !appLock.isLocked else { return }
+                SalaryDuplicateReviewCenter.shared.scan(context: context)
             }
+        }
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !appLock.isLocked else { return }
+            await autoSync.syncIfNeeded(context: context)
         }
     }
 
@@ -520,6 +561,7 @@ struct ContentView: View {
     }
 
     private func prunePendingDuplicates() {
+        guard !pendingBills.items.isEmpty else { return }
         let descriptor = FetchDescriptor<RecordItem>()
         let records = (try? context.fetch(descriptor)) ?? []
         pendingBills.removeExisting(records: records)
@@ -830,5 +872,6 @@ private struct ImportedMedia {
         .environment(ToastCenter())
         .environment(PendingBillStore.shared)
         .environment(AppRouter.shared)
+        .environment(AppLockManager.shared)
         .modelContainer(for: [RecordItem.self, CategoryItem.self, Bank.self, DepositRecord.self, SalaryRecord.self, AnnualBonus.self, BudgetItem.self], inMemory: true)
 }

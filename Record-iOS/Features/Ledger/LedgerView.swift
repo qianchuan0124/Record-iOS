@@ -10,6 +10,7 @@ struct LedgerView: View {
     @Query(sort: \AnnualBonus.date, order: .reverse) private var bonuses: [AnnualBonus]
     @State private var month = Date().startOfMonth
     @State private var showMonthPicker = false
+    @State private var monthPickerDetent: PresentationDetent = .medium
     @State private var showSearch = false
     @State private var showFilter = false
     @State private var filter = LedgerFilter()
@@ -91,7 +92,8 @@ struct LedgerView: View {
         .background(Theme.background.ignoresSafeArea())
         .sheet(isPresented: $showMonthPicker) {
             MonthPickerSheet(records: records, selection: $month)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.medium, .large], selection: $monthPickerDetent)
+                .presentationBackground(Theme.background)
         }
         .sheet(isPresented: $showSearch) {
             SearchRecordsView(records: records)
@@ -573,10 +575,18 @@ private struct LedgerFilterView: View {
                         .fontWeight(.semibold)
                         .disabled(matchCount == 0)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        focusedField = nil
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
             .tint(Theme.brand)
         }
         .presentationDetents([.height(540), .large], selection: $detent)
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
         .sheet(item: $dateField) { field in
             DatePickerSheet(
@@ -820,6 +830,7 @@ private struct SearchRecordsView: View {
             RecordDetailView(record: record)
         }
         .presentationDetents([.height(300), .large], selection: $detent)
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
         .onChange(of: keyword) { _, newValue in
             let trimmed = newValue.trimmingCharacters(in: .whitespaces)
@@ -844,6 +855,7 @@ private struct SearchRecordsView: View {
             }
             #endif
         }
+        .keyboardDoneAccessory()
     }
 
     private var header: some View {

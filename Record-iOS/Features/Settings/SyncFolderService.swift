@@ -46,17 +46,17 @@ nonisolated enum CloudFileWriter {
 nonisolated enum CloudFileIO {
     static func read(filename: String) -> Data? {
         guard let folder = SyncFolderService.resolveFolder() else { return nil }
+        let accessing = folder.startAccessingSecurityScopedResource()
+        defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
         let url = folder.appendingPathComponent(filename)
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         return try? Data(contentsOf: url)
     }
 
     static func write(_ data: Data, filename: String) {
         guard let folder = SyncFolderService.resolveFolder() else { return }
+        let accessing = folder.startAccessingSecurityScopedResource()
+        defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
         let url = folder.appendingPathComponent(filename)
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         try? data.write(to: url, options: .atomic)
     }
 }
@@ -83,11 +83,15 @@ struct SyncBackupInfo: Identifiable {
 
     var countsText: String { counts.text }
 
-    var dateText: String {
+    private static let displayDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 HH:mm"
-        return formatter.string(from: createdAt)
+        return formatter
+    }()
+
+    var dateText: String {
+        Self.displayDateFormatter.string(from: createdAt)
     }
 
     var sizeText: String {
@@ -193,18 +197,26 @@ enum SyncFolderService {
         return name.replacingOccurrences(of: "record-backup-", with: "")
     }
 
+    private static let desktopStampParser: DateFormatter = {
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyyMMddHHmmss"
+        return parser
+    }()
+
+    private static let desktopDisplayFormatter: DateFormatter = {
+        let display = DateFormatter()
+        display.locale = Locale(identifier: "zh_CN")
+        display.dateFormat = "M月d日 HH:mm"
+        return display
+    }()
+
     private static func desktopDateText(_ url: URL) -> String {
         let parts = url.deletingPathExtension().lastPathComponent.split(separator: "_")
         guard parts.count >= 3 else { return url.deletingPathExtension().lastPathComponent }
         let stamp = String(parts[1]) + String(parts[2])
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyyMMddHHmmss"
-        guard let date = parser.date(from: stamp) else { return url.deletingPathExtension().lastPathComponent }
-        let display = DateFormatter()
-        display.locale = Locale(identifier: "zh_CN")
-        display.dateFormat = "M月d日 HH:mm"
-        return display.string(from: date)
+        guard let date = desktopStampParser.date(from: stamp) else { return url.deletingPathExtension().lastPathComponent }
+        return desktopDisplayFormatter.string(from: date)
     }
 
     @discardableResult

@@ -191,6 +191,13 @@ final class RecordiOSUITests: XCTestCase {
         amount.tap()
         amount.typeText("1000")
 
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 2), "金额输入键盘未出现")
+        let done = app.buttons["完成"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 2), "键盘完成按钮未出现")
+        done.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "点击完成后键盘未收起")
+
         let save = app.buttons["assets.deposit.save.toolbar"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 3))
         XCTAssertTrue(save.isEnabled)

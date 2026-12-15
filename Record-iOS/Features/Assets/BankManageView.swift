@@ -73,6 +73,7 @@ struct BankManageView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
         .sheet(isPresented: $showAdd) {
             AddBankView()
         }
@@ -317,12 +318,19 @@ private struct AddBankView: View {
                         .disabled(trimmedName.isEmpty)
                         .accessibilityIdentifier("bank.save")
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
             .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
         }
         .tint(Theme.brand)
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
     }
 
     private func groupLabel(_ text: String) -> some View {

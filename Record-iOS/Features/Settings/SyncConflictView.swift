@@ -89,6 +89,7 @@ struct SyncConflictPromptView: View {
         }
         .tint(Theme.brand)
         .presentationDetents([.height(350)])
+        .presentationBackground(Theme.background)
         .interactiveDismissDisabled()
     }
 }

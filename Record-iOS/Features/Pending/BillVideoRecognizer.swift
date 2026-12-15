@@ -109,6 +109,7 @@ actor BillVideoRecognizer {
             if seconds.isFinite, seconds > 0 {
                 let generator = AVAssetImageGenerator(asset: asset)
                 generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 1600, height: 1600)
                 generator.requestedTimeToleranceBefore = .zero
                 generator.requestedTimeToleranceAfter = .zero
                 let time = CMTime(seconds: min(0.2, seconds / 2), preferredTimescale: 600)

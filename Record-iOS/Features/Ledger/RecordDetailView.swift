@@ -91,6 +91,14 @@ struct RecordDetailView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.Common.close) { dismiss() }
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        amountFocused = false
+                        remarkFocused = false
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
             .sheet(isPresented: $showCategoryPicker) {
                 CategoryPickerView(category: $category, subCategory: $subCategory)
@@ -106,6 +114,7 @@ struct RecordDetailView: View {
             }
         }
         .presentationDetents([.height(540), .large], selection: $detent)
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
         .onAppear(perform: load)
         #if DEBUG
@@ -418,6 +427,12 @@ private struct CategoryPickerView: View {
                         .fontWeight(.semibold)
                         .disabled(subCategory.isEmpty)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(L10n.Common.done) {
+                        KeyboardDismissal.dismiss()
+                    }
+                }
             }
             .tint(Theme.brand)
             .onAppear {
@@ -433,6 +448,7 @@ private struct CategoryPickerView: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
     }
 
