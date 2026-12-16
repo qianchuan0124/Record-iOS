@@ -26,6 +26,19 @@ enum Money {
     }
 }
 
+enum PrivacyMask {
+    static let key = "record.privacy.hideAmounts"
+    static let placeholder = "****"
+
+    static func amount(_ value: Double, hidden: Bool) -> String {
+        hidden ? placeholder : Money.string(value)
+    }
+
+    static func signed(_ value: Double, type: RecordType, hidden: Bool) -> String {
+        hidden ? "\(type.sign)\(placeholder)" : Money.signed(value, type: type)
+    }
+}
+
 enum DateText {
     static let dayFormatter: DateFormatter = {
         let f = DateFormatter()

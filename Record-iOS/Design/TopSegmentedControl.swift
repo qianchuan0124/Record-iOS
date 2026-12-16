@@ -53,6 +53,7 @@ struct TopSegmentedControl<Item: Hashable>: UIViewRepresentable {
         @objc func changed(_ sender: UISegmentedControl) {
             let index = sender.selectedSegmentIndex
             guard parent.items.indices.contains(index) else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
             parent.selection = parent.items[index]
         }
     }

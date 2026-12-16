@@ -20,6 +20,8 @@ struct RecordEditorView: View {
     @State private var showDeleteConfirm = false
     @State private var showDatePicker = false
     @State private var detent: PresentationDetent = .height(540)
+    @State private var templateStore = RecordTemplateStore.shared
+    @State private var saveFeedbackTrigger = 0
     @FocusState private var amountFocused: Bool
     @FocusState private var remarkFocused: Bool
 
@@ -46,10 +48,27 @@ struct RecordEditorView: View {
                     ScrollView {
                         VStack(spacing: 12) {
                             segmented
+                            if editing == nil && !templateStore.templates.isEmpty {
+                                templatesBar
+                            }
                             amountBlock
                             categoryRow
                             subCategoryChips
                             detailFields
+
+                            if editing == nil && canSave {
+                                Button {
+                                    saveAsTemplate()
+                                } label: {
+                                    Label("存为常用模板", systemImage: "bookmark")
+                                        .font(AppFont.smallMedium)
+                                        .foregroundStyle(Theme.brand)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 38)
+                                        .background(Theme.brandSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
 
                             if editing != nil {
                                 Button(role: .destructive) {
@@ -108,6 +127,9 @@ struct RecordEditorView: View {
         .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
         .environment(\.locale, Locale(identifier: "zh_CN"))
+        .sensoryFeedback(.success, trigger: saveFeedbackTrigger)
+        .sensoryFeedback(.selection, trigger: category)
+        .sensoryFeedback(.selection, trigger: subCategory)
         .onAppear(perform: load)
         .onChange(of: amountFocused) { _, focused in
             if focused { detent = .large }
@@ -325,6 +347,70 @@ struct RecordEditorView: View {
         }
     }
 
+    private var templatesBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(templateStore.templates) { item in
+                    Button {
+                        applyTemplate(item)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(item.title)
+                                .font(AppFont.smallMedium)
+                                .foregroundStyle(Theme.text)
+                            Text(Money.signed(item.amount, type: item.type))
+                                .font(AppFont.small)
+                                .foregroundStyle(item.type == .expense ? Theme.expense : Theme.income)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay {
+                            Capsule().stroke(Theme.border, lineWidth: 1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            templateStore.delete(id: item.id)
+                        } label: {
+                            Label(L10n.Common.delete, systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func applyTemplate(_ item: RecordTemplate) {
+        type = item.type
+        amountText = String(format: "%.2f", item.amount)
+        category = item.category
+        subCategory = item.subCategory
+        remark = item.remark
+        countInBudget = item.countInBudget
+        toast.show("已应用模板：\(item.title)")
+    }
+
+    private func saveAsTemplate() {
+        let value = (amountValue * 100).rounded() / 100
+        guard value > 0 else { return }
+        let trimmed = remark.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty ? subCategory : trimmed
+        let template = RecordTemplate(
+            title: title,
+            typeRaw: type.rawValue,
+            category: category,
+            subCategory: subCategory,
+            amount: value,
+            remark: remark,
+            countInBudget: countInBudget
+        )
+        templateStore.add(template)
+        toast.show("已保存为常用模板")
+    }
+
     private func save() {
         let value = (amountValue * 100).rounded() / 100
         let isNew = editing == nil
@@ -353,6 +439,7 @@ struct RecordEditorView: View {
 
         do {
             try context.save()
+            saveFeedbackTrigger += 1
             toast.show(isNew ? L10n.Toast.recordAdded : L10n.Toast.recordUpdated)
             dismiss()
         } catch {

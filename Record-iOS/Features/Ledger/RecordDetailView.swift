@@ -22,6 +22,7 @@ struct RecordDetailView: View {
     @State private var loaded = false
     @FocusState private var amountFocused: Bool
     @FocusState private var remarkFocused: Bool
+    @State private var saveFeedbackTrigger = 0
 
     private var amountValue: Double { Double(amountText) ?? 0 }
 
@@ -116,6 +117,7 @@ struct RecordDetailView: View {
         .presentationDetents([.height(540), .large], selection: $detent)
         .presentationBackground(Theme.background)
         .presentationDragIndicator(.visible)
+        .sensoryFeedback(.success, trigger: saveFeedbackTrigger)
         .onAppear(perform: load)
         #if DEBUG
         .onAppear {
@@ -311,6 +313,7 @@ struct RecordDetailView: View {
         record.updatedAt = .now
         do {
             try context.save()
+            saveFeedbackTrigger += 1
             toast.show(L10n.Toast.recordUpdated)
             dismiss()
         } catch {

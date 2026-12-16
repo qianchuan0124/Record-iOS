@@ -423,16 +423,17 @@ struct StatColumn: View {
 struct SummaryCard: View {
     let income: Double
     let expense: Double
+    @AppStorage(PrivacyMask.key) private var hideAmounts = false
 
     private var balance: Double { income - expense }
 
     var body: some View {
         HStack(spacing: 0) {
-            StatColumn(title: L10n.Summary.expense, value: Money.string(expense), color: Theme.expense)
+            StatColumn(title: L10n.Summary.expense, value: PrivacyMask.amount(expense, hidden: hideAmounts), color: Theme.expense)
             Divider().frame(height: 28)
-            StatColumn(title: L10n.Summary.income, value: Money.string(income), color: Theme.income)
+            StatColumn(title: L10n.Summary.income, value: PrivacyMask.amount(income, hidden: hideAmounts), color: Theme.income)
             Divider().frame(height: 28)
-            StatColumn(title: L10n.Summary.balance, value: Money.string(balance))
+            StatColumn(title: L10n.Summary.balance, value: PrivacyMask.amount(balance, hidden: hideAmounts))
         }
         .padding(.vertical, 14)
         .background(

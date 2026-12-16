@@ -78,6 +78,7 @@ struct AssetsView: View {
     @State private var showBudgetSettings = false
     @State private var recalcAdjustments: [SalaryTaxAdjustment] = []
     @State private var showRecalcAlert = false
+    @AppStorage(PrivacyMask.key) private var hideAmounts = false
 
     private var totalDeposit: Double { deposits.reduce(0) { $0 + $1.amount } }
     private var totalInterest: Double { deposits.reduce(0) { $0 + $1.interest } }
@@ -813,12 +814,12 @@ struct AssetsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.text3)
 
-                    Text(Money.string(abs(remaining)))
+                    Text(PrivacyMask.amount(abs(remaining), hidden: hideAmounts))
                         .font(.system(size: 30, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(isOverBudget ? Theme.expense : Theme.text)
 
-                    Text("\(L10n.Assets.totalBudget(Money.string(availableBudget))) · \(budgetSpentLabel)")
+                    Text("\(L10n.Assets.totalBudget(PrivacyMask.amount(availableBudget, hidden: hideAmounts))) · \(budgetSpentLabel)")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.text3)
 
@@ -892,13 +893,13 @@ struct AssetsView: View {
                     HStack(spacing: 0) {
                         budgetLegend(
                             title: budgetIncomeLabel,
-                            value: "+\(Money.string(monthIncome))",
+                            value: hideAmounts ? "+\(PrivacyMask.placeholder)" : "+\(Money.string(monthIncome))",
                             color: Theme.income
                         )
                         Divider().frame(height: 30)
                         budgetLegend(
                             title: L10n.Assets.budgetTotalLabel,
-                            value: "-\(Money.string(totalBudget))",
+                            value: hideAmounts ? "-\(PrivacyMask.placeholder)" : "-\(Money.string(totalBudget))",
                             color: Theme.expense
                         )
                     }
@@ -1774,14 +1775,8 @@ private struct SalaryEditorView: View {
         .tint(Theme.brand)
         .presentationDetents([.large])
         .presentationBackground(Theme.background)
-        .overlay {
-            if showDatePicker {
-                DatePickerOverlay(
-                    isPresented: $showDatePicker,
-                    title: L10n.Common.date,
-                    date: $date
-                )
-            }
+        .sheet(isPresented: $showDatePicker) {
+            DatePickerSheet(title: L10n.Common.date, date: $date)
         }
         .alert(L10n.Assets.recalcTitle, isPresented: $showRecalcAlert) {
             Button(L10n.Assets.recalcKeep, role: .cancel) {

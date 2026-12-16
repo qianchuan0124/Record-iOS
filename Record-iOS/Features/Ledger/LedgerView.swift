@@ -13,11 +13,13 @@ struct LedgerView: View {
     @State private var monthPickerDetent: PresentationDetent = .medium
     @State private var showSearch = false
     @State private var showFilter = false
+    @State private var showMoreMenu = false
     @State private var filter = LedgerFilter()
     @State private var payrollPreferences = PayrollPreferences.load()
     @State private var editing: RecordItem?
     @State private var pendingDelete: RecordItem?
     @State private var didHandleLaunchArgs = false
+    @AppStorage(PrivacyMask.key) private var hideAmounts = false
 
     private var monthRecords: [RecordItem] {
         records.filter { $0.date.isSameMonth(as: month) }
@@ -89,6 +91,29 @@ struct LedgerView: View {
             }
             .scrollIndicators(.hidden)
         }
+        .overlayPreferenceValue(MoreMenuAnchorKey.self) { anchor in
+            GeometryReader { proxy in
+                if showMoreMenu, let anchor {
+                    let rect = proxy[anchor]
+                    ZStack(alignment: .topLeading) {
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    showMoreMenu = false
+                                }
+                            }
+
+                        moreMenuCard
+                            .padding(.leading, max(16, rect.maxX - 184))
+                            .padding(.top, rect.maxY + 8)
+                            .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: showMoreMenu)
         .background(Theme.background.ignoresSafeArea())
         .sheet(isPresented: $showMonthPicker) {
             MonthPickerSheet(records: records, selection: $month)
@@ -159,14 +184,16 @@ struct LedgerView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: 12) {
             Button {
                 showMonthPicker = true
             } label: {
                 HStack(spacing: 6) {
                     Text(DateText.monthTitle(month))
-                        .font(.system(size: 30, weight: .bold))
+                        .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text3)
@@ -175,42 +202,133 @@ struct LedgerView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("ledger.monthPicker")
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            HStack(spacing: 18) {
-                Button {
+            HStack(spacing: 2) {
+                headerIconButton(systemName: "magnifyingglass") {
+                    showMoreMenu = false
                     showSearch = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
                 }
-                Button {
+
+                headerIconButton(
+                    systemName: "line.3.horizontal.decrease",
+                    isActive: filter.isActive,
+                    showsDot: filter.isActive
+                ) {
+                    showMoreMenu = false
                     showFilter = true
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .foregroundStyle(filter.isActive ? Theme.brand : Theme.text2)
-                        .overlay(alignment: .topTrailing) {
-                            if filter.isActive {
-                                Circle()
-                                    .fill(Theme.brand)
-                                    .frame(width: 6, height: 6)
-                                    .offset(x: 3, y: -2)
-                            }
-                        }
                 }
                 .accessibilityIdentifier("ledger.filter")
-                Button {
-                    AppRouter.shared.requestBillImport()
-                } label: {
-                    Image(systemName: "photo.on.rectangle")
+
+                headerIconButton(
+                    systemName: "ellipsis",
+                    isActive: hideAmounts || showMoreMenu,
+                    showsDot: hideAmounts
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        showMoreMenu.toggle()
+                    }
                 }
-                .accessibilityLabel("导入图片或视频")
+                .accessibilityIdentifier("ledger.moreMenu")
             }
-            .font(.system(size: 19, weight: .medium))
-            .foregroundStyle(Theme.text2)
-            .buttonStyle(.plain)
+            .padding(.horizontal, 4)
+            .frame(height: 36)
+            .background(Theme.surface, in: Capsule())
+            .overlay {
+                Capsule().stroke(Theme.border, lineWidth: 1)
+            }
+            .anchorPreference(key: MoreMenuAnchorKey.self, value: .bounds) { $0 }
         }
         .padding(.top, 6)
         .padding(.bottom, 12)
+    }
+
+    private var moreMenuCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showMoreMenu = false
+                }
+                hideAmounts.toggle()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: hideAmounts ? "eye" : "eye.slash")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(hideAmounts ? Theme.brand : Theme.text2)
+                        .frame(width: 20)
+                    Text(hideAmounts ? "显示金额" : "隐藏金额")
+                        .font(AppFont.secondaryMedium)
+                        .foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    if hideAmounts {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sensoryFeedback(.selection, trigger: hideAmounts)
+
+            Divider()
+                .padding(.horizontal, 12)
+
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    showMoreMenu = false
+                }
+                AppRouter.shared.requestBillImport()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text2)
+                        .frame(width: 20)
+                    Text("导入图片或视频")
+                        .font(AppFont.secondaryMedium)
+                        .foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(width: 184)
+        .background(Theme.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.border, lineWidth: 1)
+        }
+        .shadow(color: Color.black.opacity(0.10), radius: 14, x: 0, y: 6)
+    }
+
+    private func headerIconButton(
+        systemName: String,
+        isActive: Bool = false,
+        showsDot: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isActive ? Theme.brand : Theme.text2)
+                .frame(width: 34, height: 30)
+                .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    if showsDot {
+                        Circle()
+                            .fill(Theme.brand)
+                            .frame(width: 6, height: 6)
+                            .offset(x: -5, y: 4)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
     }
 
     private func daySection(_ group: DayGroup) -> some View {
@@ -238,10 +356,10 @@ struct LedgerView: View {
                 Spacer()
                 HStack(spacing: 10) {
                     if dayIncome > 0 {
-                        Text(L10n.Ledger.dayIncome(Money.string(dayIncome))).foregroundStyle(Theme.income)
+                        Text(L10n.Ledger.dayIncome(PrivacyMask.amount(dayIncome, hidden: hideAmounts))).foregroundStyle(Theme.income)
                     }
                     if dayExpense > 0 {
-                        Text(L10n.Ledger.dayExpense(Money.string(dayExpense))).foregroundStyle(Theme.expense)
+                        Text(L10n.Ledger.dayExpense(PrivacyMask.amount(dayExpense, hidden: hideAmounts))).foregroundStyle(Theme.expense)
                     }
                 }
                 .font(.system(size: 13))
@@ -315,7 +433,7 @@ struct LedgerView: View {
 
             Spacer(minLength: 8)
 
-            Text(Money.signed(record.amount, type: record.type))
+            Text(PrivacyMask.signed(record.amount, type: record.type, hidden: hideAmounts))
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(record.type == .expense ? Theme.expense : Theme.income)
                 .monospacedDigit()
@@ -325,6 +443,13 @@ struct LedgerView: View {
         .contentShape(Rectangle())
     }
 
+}
+
+private struct MoreMenuAnchorKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>?
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
 }
 
 private struct DayGroup: Identifiable {

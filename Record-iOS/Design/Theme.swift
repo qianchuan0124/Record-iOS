@@ -15,7 +15,7 @@ enum Theme {
     static let keypadFunction = Color(light: 0xE3E5EA, dark: 0x2A2F3A)
     static let text = Color(light: 0x1B1F27, dark: 0xF2F4F8)
     static let text2 = Color(light: 0x5A6274, dark: 0xA6ADBB)
-    static let text3 = Color(light: 0x8A90A0, dark: 0x6F7787)
+    static let text3 = Color(light: 0x6E7585, dark: 0x8D95A8)
     static let expense = Color(light: 0xE2434F, dark: 0xFF6B76)
     static let income = Color(light: 0x18A472, dark: 0x3FD39A)
     static let warning = Color(light: 0xC58A00, dark: 0xFFC15C)
@@ -46,12 +46,12 @@ enum Theme {
 }
 
 enum AppFont {
-    static let important = Font.system(size: 16, weight: .semibold)
-    static let importantRegular = Font.system(size: 16)
-    static let secondary = Font.system(size: 14)
-    static let secondaryMedium = Font.system(size: 14, weight: .medium)
-    static let small = Font.system(size: 13)
-    static let smallMedium = Font.system(size: 13, weight: .medium)
+    static let important = Font.system(.callout, weight: .semibold)
+    static let importantRegular = Font.system(.callout)
+    static let secondary = Font.system(.subheadline)
+    static let secondaryMedium = Font.system(.subheadline, weight: .medium)
+    static let small = Font.system(.footnote)
+    static let smallMedium = Font.system(.footnote, weight: .medium)
 }
 
 extension Color {

@@ -100,6 +100,7 @@ struct ContentView: View {
     @State private var sceneRecordsSyncTask: Task<Void, Never>?
     @State private var hasDeferredUnlockWork = false
     @State private var didEvaluateStartupSalary = false
+    @State private var isSceneActive = true
     @AppStorage("record.appearance") private var appearance = "system"
     @AppStorage("record.lastPendingNoticeTime") private var lastPendingNoticeTime = 0.0
 
@@ -193,6 +194,18 @@ struct ContentView: View {
         }
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .preferredColorScheme(preferredScheme)
+        .blur(radius: shouldShowPrivacyVeil ? 14 : 0)
+        .overlay {
+            if shouldShowPrivacyVeil {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: shouldShowPrivacyVeil)
+        .sensoryFeedback(.selection, trigger: tab)
+        .sensoryFeedback(.impact(weight: .light), trigger: showEditor)
         .onChange(of: tab) { _, newTab in
             mountedTabs.insert(newTab)
             if let milliseconds = TabSwitchTiming.changed(newTab) {
@@ -314,6 +327,15 @@ struct ContentView: View {
                 return
             }
             checkPendingAfterForeground()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            isSceneActive = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            isSceneActive = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            isSceneActive = true
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -666,6 +688,10 @@ struct ContentView: View {
 
     private func presentScene(recordID: UUID?) {
         pendingScenePresentation = PendingScenePresentation(recordID: recordID)
+    }
+
+    private var shouldShowPrivacyVeil: Bool {
+        !isSceneActive && !appLock.isLocked
     }
 
     private var preferredScheme: ColorScheme? {

@@ -1049,6 +1049,41 @@ final class MainIssuesTests: XCTestCase {
         XCTAssertGreaterThan(autoFeb.updatedAt ?? .distantPast, oldUpdatedAt)
     }
 
+    func testRecordTemplateStoreSaveAndDelete() throws {
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("record-templates-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let store = RecordTemplateStore(fileURL: tempURL)
+        XCTAssertTrue(store.templates.isEmpty)
+
+        let template = RecordTemplate(
+            title: "咖啡",
+            typeRaw: RecordType.expense.rawValue,
+            category: "餐饮",
+            subCategory: "咖啡",
+            amount: 28.5,
+            remark: "咖啡",
+            countInBudget: true
+        )
+        store.add(template)
+        XCTAssertEqual(store.templates.count, 1)
+
+        let reloaded = RecordTemplateStore(fileURL: tempURL)
+        XCTAssertEqual(reloaded.templates.first?.title, "咖啡")
+        XCTAssertEqual(reloaded.templates.first?.amount, 28.5)
+
+        reloaded.delete(id: template.id)
+        XCTAssertTrue(reloaded.templates.isEmpty)
+    }
+
+    func testPrivacyMaskFormatting() {
+        XCTAssertEqual(PrivacyMask.amount(123.45, hidden: true), "****")
+        XCTAssertEqual(PrivacyMask.signed(123.45, type: .expense, hidden: true), "-****")
+        XCTAssertEqual(PrivacyMask.signed(123.45, type: .income, hidden: true), "+****")
+        XCTAssertEqual(PrivacyMask.amount(123.45, hidden: false), Money.string(123.45))
+    }
+
     private func decode(_ data: Data) throws -> SyncSnapshot.Payload {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
