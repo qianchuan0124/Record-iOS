@@ -164,20 +164,6 @@ struct SettingsView: View {
                             )
                         }
                         .buttonStyle(.plain)
-
-                        rowDivider
-
-                        NavigationLink {
-                            AboutView()
-                        } label: {
-                            settingsRow(
-                                icon: "info.circle",
-                                color: "94A3B8",
-                                title: L10n.Settings.aboutApp,
-                                value: ""
-                            )
-                        }
-                        .buttonStyle(.plain)
                     }
 
                     #if DEBUG
@@ -197,12 +183,6 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                     }
                     #endif
-
-                    Text(versionFooter)
-                        .font(AppFont.small)
-                        .foregroundStyle(Theme.text3)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 2)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 100)
@@ -374,14 +354,6 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
 
-    private var buildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-    }
-
-    private var versionFooter: String {
-        L10n.Settings.versionFooter(shortVersion, buildNumber)
-    }
-
     private var version: String {
         "v\(shortVersion)"
     }
@@ -452,6 +424,7 @@ private struct AppearancePickerView: View {
                             }
                             .frame(height: 54)
                             .padding(.horizontal, 14)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
@@ -488,6 +461,7 @@ private struct AppearancePickerView: View {
             .toolbarBackground(.visible, for: .navigationBar)
         }
         .tint(Theme.brand)
+        .sensoryFeedback(.selection, trigger: draft)
         .presentationDetents([.height(340)])
         .presentationBackground(Theme.background)
     }
@@ -2413,6 +2387,7 @@ private struct CategoryManageView: View {
                 }
                 .frame(minHeight: 50)
                 .padding(.horizontal, 14)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -2472,6 +2447,7 @@ private struct CategoryManageView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 42)
                     .padding(.leading, 46)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -2853,42 +2829,6 @@ private struct AddCategoryView: View {
             }
         }
         .tint(Theme.brand)
-    }
-}
-
-private struct AboutView: View {
-    var body: some View {
-        List {
-            Section {
-                VStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Theme.brandGradient)
-                        .frame(width: 68, height: 68)
-                        .overlay {
-                            Text("记")
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    Text(L10n.About.appName)
-                        .font(.system(size: 16, weight: .semibold))
-                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.text3)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .listRowBackground(Color.clear)
-            }
-
-            Section {
-                Text(L10n.About.desc)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.text2)
-            }
-        }
-        .pushedPageChrome(title: L10n.About.title)
-        .scrollContentBackground(.hidden)
-        .background(Theme.background)
     }
 }
 

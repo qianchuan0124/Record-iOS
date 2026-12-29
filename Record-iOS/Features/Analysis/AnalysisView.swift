@@ -978,6 +978,7 @@ private struct CategoryDetailView: View {
     @State private var data: CategoryDetailData
     @State private var editing: RecordItem?
     @State private var sortByAmount = false
+    @State private var selectedSubCategory: String?
 
     init(name: String, scope: CategoryScope, records: [RecordItem]) {
         self.name = name
@@ -1020,15 +1021,23 @@ private struct CategoryDetailView: View {
         .sheet(item: $editing, onDismiss: refresh) { record in
             RecordDetailView(record: record)
         }
+        .sensoryFeedback(.selection, trigger: selectedSubCategory)
+        .sensoryFeedback(.selection, trigger: sortByAmount)
         .tint(Theme.brand)
     }
 
     private var displayItems: [RecordItem] {
-        sortByAmount ? data.itemsByAmount : data.items
+        let base = sortByAmount ? data.itemsByAmount : data.items
+        guard let selectedSubCategory else { return base }
+        return base.filter { $0.subCategory == selectedSubCategory }
     }
 
     private func refresh() {
         data = CategoryDetailData(name: name, scope: scope, records: sourceRecords)
+        if let selectedSubCategory,
+           !data.items.contains(where: { $0.subCategory == selectedSubCategory }) {
+            self.selectedSubCategory = nil
+        }
     }
 
     private var summaryCard: some View {
@@ -1068,56 +1077,122 @@ private struct CategoryDetailView: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(Array(data.subTotals.enumerated()), id: \.element.name) { index, item in
-                        VStack(spacing: 6) {
-                            HStack(alignment: .center, spacing: 8) {
-                                SubcategoryBadge(subcategory: item.name, category: name, size: 26)
-                                Text(item.name)
-                                    .font(.system(size: 16))
-                                Spacer()
-                                Text(Money.string(item.value))
-                                    .font(.system(size: 16, weight: .medium))
-                                    .monospacedDigit()
-                                Text("· \(percent(item.value / max(data.total, 0.01)))")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.text3)
-                                    .monospacedDigit()
-                            }
+                        let isSelected = selectedSubCategory == item.name
+                        let isDimmed = selectedSubCategory != nil && !isSelected
+                        Button {
+                            selectSubCategory(isSelected ? nil : item.name)
+                        } label: {
+                            VStack(spacing: 6) {
+                                HStack(alignment: .center, spacing: 8) {
+                                    SubcategoryBadge(subcategory: item.name, category: name, size: 26)
+                                    Text(item.name)
+                                        .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? Theme.brandDark : Theme.text)
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Theme.brand)
+                                    }
+                                    Spacer()
+                                    Text(Money.string(item.value))
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                        .monospacedDigit()
+                                    Text("· \(percent(item.value / max(data.total, 0.01)))")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.text3)
+                                        .monospacedDigit()
+                                }
 
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(Theme.track)
-                                    Capsule()
-                                        .fill(CategoryPalette.color(name).opacity(max(0.45, 1 - Double(index) * 0.15)))
-                                        .frame(width: geo.size.width * (data.total > 0 ? item.value / data.total : 0))
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Theme.track)
+                                        Capsule()
+                                            .fill(CategoryPalette.color(name).opacity(max(0.45, 1 - Double(index) * 0.15)))
+                                            .frame(width: geo.size.width * (data.total > 0 ? item.value / data.total : 0))
+                                    }
+                                }
+                                .frame(height: 6)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 9)
+                            .background {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(Theme.brandSoft)
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .stroke(Theme.brandBorder, lineWidth: 1)
+                                        }
                                 }
                             }
-                            .frame(height: 6)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .opacity(isDimmed ? 0.6 : 1)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        .buttonStyle(.plain)
 
                         if index < data.subTotals.count - 1 {
-                            Divider().padding(.leading, 14)
+                            let nextSelected = selectedSubCategory == data.subTotals[index + 1].name
+                            if !isSelected && !nextSelected {
+                                Divider().padding(.leading, 14)
+                            }
                         }
                     }
                 }
+                .padding(.vertical, 3)
             }
         }
     }
 
     private var detailHeader: some View {
-        HStack(spacing: 8) {
-            Text(L10n.Analysis.detailSection(name))
+        let items = displayItems
+        return HStack(spacing: 8) {
+            Text(L10n.Analysis.detailSection(selectedSubCategory ?? name))
                 .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
             Spacer(minLength: 4)
-            Text(L10n.Analysis.allRecords(data.items.count))
+            Text(L10n.Analysis.allRecords(items.count))
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.text3)
                 .lineLimit(1)
 
+            allFilterButton
+                .layoutPriority(1)
             sortTabs
+                .layoutPriority(1)
         }
         .padding(.horizontal, 2)
+    }
+
+    private var allFilterButton: some View {
+        let isAll = selectedSubCategory == nil
+        return Button {
+            selectSubCategory(nil)
+        } label: {
+            Text("全部")
+                .font(.system(size: 12, weight: isAll ? .semibold : .medium))
+                .foregroundStyle(isAll ? Theme.text : Theme.text3)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(isAll ? Theme.surface : Theme.track, in: Capsule())
+                .overlay {
+                    if isAll {
+                        Capsule().stroke(Theme.border, lineWidth: 1)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("analysis.category.allButton")
+    }
+
+    private func selectSubCategory(_ subCategory: String?) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            selectedSubCategory = subCategory
+        }
     }
 
     private var sortTabs: some View {
@@ -1171,9 +1246,10 @@ private struct CategoryDetailView: View {
                             )
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(DateText.dayFormatter.string(from: item.date)) · \(item.subCategory)")
+                                Text("\(DateText.shortFormatter.string(from: item.date)) · \(item.subCategory)")
                                     .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(Theme.text)
+                                    .monospacedDigit()
                                 if !item.remark.isEmpty {
                                     Text(item.remark)
                                         .font(.system(size: 13))

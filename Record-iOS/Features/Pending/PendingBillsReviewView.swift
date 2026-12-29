@@ -347,6 +347,7 @@ private struct PendingBillCard: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.expense)
                         .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
